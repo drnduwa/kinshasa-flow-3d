@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinshasa Flow 3D, prototype</title>
+<meta name="claude:search" content="Prototype cliquable de l'application de navigation Kinshasa Flow 3D, sur une carte schématique avec des données fictives. On suit une voiture en vue 3D de jeu vidéo, avec des rues colorées selon le trafic, une alerte d'embouteillage devant et une recherche de rue. Interface mobile en français, de style application GPS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1622;--panel:#122233;--panel2:#1a2f45;--ink:#f1f5f9;--soft:#a9bacb;--yel:#facc15;--g:#22c55e;--o:#f59e0b;--r:#ef4444;--dr:#b91c1c;--line:#24405c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#050b12;color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+#app{position:relative;max-width:480px;height:100%;margin:0 auto;background:var(--bg);display:flex;flex-direction:column;box-shadow:0 0 0 1px #1c2b3b}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;background:var(--bg);z-index:5}
+.brand{font:800 17px/1 Archivo,Inter,sans-serif;letter-spacing:-.2px;white-space:nowrap}
+.brand b{color:var(--yel)}
+.searchbtn{flex:1;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--soft);text-align:left}
+.mock{font-size:11px;color:#cbd5e1;background:#2a3b4f;border-radius:999px;padding:4px 8px;white-space:nowrap}
+#stage{position:relative;flex:1;overflow:hidden;background:#0d1b27}
+#c{display:block;width:100%;height:100%;touch-action:none}
+.card{background:rgba(13,26,40,.92);border:1px solid var(--line);border-radius:16px;backdrop-filter:blur(6px)}
+#turn{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:12px;align-items:center;padding:10px 12px}
+#turn .arrow{flex:none;width:48px;height:48px;border-radius:12px;background:var(--yel);color:#111;display:grid;place-items:center}
+#turn .dist{font:800 22px/1 Archivo,Inter,sans-serif}
+#turn .road{color:var(--soft);font-size:14px}
+#alert{position:absolute;left:10px;right:10px;top:84px;padding:12px;border-color:var(--r);background:rgba(60,10,14,.95);display:none}
+#alert.show{display:block;animation:pop .35s ease}
+#alert h2{margin:0 0 2px;font:800 17px/1.2 Archivo,Inter,sans-serif;color:#fecaca}
+#alert p{margin:0 0 10px;color:#fde2e2;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
+.btn.pri{background:var(--yel);color:#111;border-color:var(--yel)}
+#info{position:absolute;left:10px;right:10px;bottom:92px;padding:10px 12px;display:none;border-color:var(--o)}
+#info.show{display:block;animation:pop .35s ease}
+#hud{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;gap:10px;padding:8px 10px}
+.speed{flex:none;width:62px;height:62px;border-radius:50%;border:3px solid var(--yel);display:grid;place-items:center;text-align:center;line-height:1}
+.speed b{font:800 22px/1 Archivo,Inter,sans-serif;display:block}
+.speed small{font-size:10px;color:var(--soft)}
+.eta{flex:1}
+.eta b{font:800 19px/1.1 Archivo,Inter,sans-serif}
+.eta div{color:var(--soft);font-size:13px}
+.icon{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;padding:0}
+.icon[aria-pressed=true]{background:var(--yel);color:#111;border-color:var(--yel)}
+#legend{position:absolute;left:10px;top:10px;padding:8px 10px;display:none;font-size:12px;gap:10px;flex-wrap:wrap}
+.lg{display:inline-flex;align-items:center;gap:5px}
+.sw{width:16px;height:5px;border-radius:3px;display:inline-block}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:62%;overflow:auto;background:var(--bg);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:14px 14px 18px;display:none;z-index:4}
+.sheet.show{display:block;animation:up .3s ease}
+.sheet h2{margin:0 0 8px;font:800 18px/1.2 Archivo,Inter,sans-serif}
+.sub{color:var(--soft);font-size:13px;margin:0 0 10px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.item{width:100%;display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+.item strong{display:block;font-weight:600}
+.item span.meta{color:var(--soft);font-size:13px}
+.pill{flex:none;font-size:12px;font-weight:700;color:#0b1622;border-radius:999px;padding:3px 9px}
+.field{width:100%;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px;margin-bottom:10px}
+.strip{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;align-items:end;height:46px;margin:6px 0 2px}
+.strip i{display:block;border-radius:2px}
+.strip i.now{outline:2px solid #fff;outline-offset:1px}
+.hours{display:flex;justify-content:space-between;color:var(--soft);font-size:11px}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.compare div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+.compare b{font:800 20px/1.1 Archivo,Inter,sans-serif;display:block}
+.compare span{color:var(--soft);font-size:12px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:8px 0}
+.switch input{width:22px;height:22px;accent-color:var(--yel)}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#09131d;border-top:1px solid var(--line);z-index:6}
+nav button{min-height:58px;border:0;background:none;color:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600}
+nav button[aria-current=page]{color:var(--yel)}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);color:var(--soft);z-index:3;text-align:center;padding:20px}
+#done{position:absolute;left:10px;right:10px;top:84px;padding:14px;display:none;border-color:var(--g)}
+#done.show{display:block}
+@keyframes pop{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+@keyframes up{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">Kinshasa <b>Flow</b></div>
+    <button class="searchbtn" id="openSearch" aria-label="Rechercher une rue">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      Rechercher une rue…
+    </button>
+    <span class="mock" title="Carte schématique et données fictives">Prototype</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="c" aria-label="Vue 3D de la conduite dans Kinshasa, carte schématique"></canvas>
+    <div id="loading">Chargement de la ville en 3D…</div>
+
+    <div id="turn" class="card" role="status">
+      <div class="arrow" id="turnIcon" aria-hidden="true"></div>
+      <div><div class="dist" id="turnDist">—</div><div class="road" id="turnText">Préparation de l'itinéraire</div></div>
+    </div>
+
+    <div id="alert" class="card" role="alert">
+      <h2 id="alertTitle">Embouteillage devant</h2>
+      <p id="alertText"></p>
+      <div class="row">
+        <button class="btn pri" id="takeAlt">Prendre l'itinéraire bis</button>
+        <button class="btn" id="stay">Rester sur ma route</button>
+      </div>
+    </div>
+
+    <div id="info" class="card" role="status"><strong id="infoTitle"></strong><div class="sub" id="infoText" style="margin:2px 0 0"></div></div>
+
+    <div id="done" class="card" role="status">
+      <h2 style="margin:0 0 4px;font:800 18px/1.2 Archivo,Inter,sans-serif">Vous êtes arrivé</h2>
+      <p class="sub" id="doneText"></p>
+      <button class="btn pri" id="restart2">Refaire le trajet</button>
+    </div>
+
+    <div id="legend" class="card" aria-label="Légende du trafic"></div>
+
+    <div id="hud" class="card">
+      <div class="speed"><div><b id="spd">0</b><small>km/h</small></div></div>
+      <div class="eta"><b id="eta">—</b><div id="etaSub">Gombe → Aéroport de N'djili</div></div>
+      <button class="icon" id="play" aria-label="Pause" aria-pressed="false"></button>
+      <button class="icon" id="voice" aria-label="Annonces vocales" aria-pressed="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      </button>
+      <button class="icon" id="lite" aria-label="Mode léger 2D" aria-pressed="false" style="font-weight:800;font-size:13px">2D</button>
+    </div>
+
+    <section id="sheetTraffic" class="sheet" aria-label="Trafic à Kinshasa">
+      <h2>Trafic maintenant, 17 h 40</h2>
+      <p class="sub">Vitesses mesurées par les conducteurs et les capteurs. Touchez une ligne pour la voir sur la carte.</p>
+      <ul class="list" id="incidents"></ul>
+    </section>
+
+    <section id="sheetSearch" class="sheet" aria-label="Recherche de rue">
+      <label for="q" class="sub" style="display:block">Rue, carrefour ou quartier</label>
+      <input id="q" class="field" type="search" placeholder="Ex. Lumumba, By-Pass…" autocomplete="off">
+      <ul class="list" id="streets"></ul>
+      <div id="detail" hidden></div>
+    </section>
+  </div>
+
+  <nav aria-label="Navigation principale">
+    <button id="tabDrive" aria-current="page">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 4 21l8-4 8 4z"/></svg>Conduite</button>
+    <button id="tabTraffic">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>Trafic</button>
+    <button id="tabSearch">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Rues</button>
+  </nav>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

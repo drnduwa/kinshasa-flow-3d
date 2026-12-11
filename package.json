@@ -1,0 +1,30 @@
+{
+  "name": "kinshasa-flow-3d",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kinshasa Flow 3D: game-like 3D driving view with live street-by-street traffic (phase 1 prototype).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "server": "tsx watch src/server/index.ts",
+    "start": "tsx src/server/index.ts",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.9",
+    "maplibre-gl": "^6.22.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
