@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-proto
+*.db
+*.db-*
+.env
+.git

@@ -55,6 +55,10 @@ map.on('load', () => {
   refreshTraffic();
 });
 
+fetch(`${API}/health`).then(r => r.json()).then(h => {
+  if (h.demoTraffic) { $('#dataNote').textContent = 'Trafic de démonstration'; $('#dataNote').title = "Couleurs d'exemple pour tester, pas des mesures"; }
+}).catch(() => {});
+
 // ───────── Street traffic ─────────
 let trafficTimer = 0;
 async function refreshTraffic() {

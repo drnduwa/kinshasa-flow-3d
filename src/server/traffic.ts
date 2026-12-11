@@ -19,12 +19,64 @@ function toState(r: SpeedRow, source: Source): SegmentState {
   };
 }
 
+/**
+ * Sample traffic for testing (DEMO_TRAFFIC=1): the first route asked for in a session gets a jam
+ * between 35% and 50% of its length, slowing around it. The jam stays where it is for 30 minutes,
+ * so a later route around it can come out faster, as it would in real traffic.
+ */
+export class DemoTraffic {
+  private states = new Map<string, SegmentState & { at: number }>();
+  get(seg: string, nowMs: number) {
+    const s = this.states.get(seg);
+    return s && nowMs - s.at < 30 * 60_000 ? s : undefined;
+  }
+  active(nowMs: number) { for (const s of this.states.values()) if (nowMs - s.at < 30 * 60_000) return true; return false; }
+  paint(r: OsrmMatching, nowMs: number) {
+    if (this.active(nowMs)) return;
+    this.states.clear();
+    let along = 0;
+    for (const leg of r.legs) {
+      const a = leg.annotation; if (!a) continue;
+      const total = r.distance || 1;
+      a.distance.forEach((d, k) => {
+        const f = along / total;
+        const level: Level = f >= 0.35 && f < 0.5 ? 'bouchon' : (f >= 0.28 && f < 0.35) || (f >= 0.5 && f < 0.58) ? 'modere' : 'fluide';
+        const ff = a.duration[k] > 0 ? (d / a.duration[k]) * 3.6 : 40;
+        const speed = level === 'bouchon' ? ff * 0.25 : level === 'modere' ? ff * 0.55 : ff * 0.9;
+        this.states.set(`${a.nodes[k]}-${a.nodes[k + 1]}`, {
+          seg: `${a.nodes[k]}-${a.nodes[k + 1]}`, coords: [[NaN, NaN], [NaN, NaN]], speedKmh: Math.round(speed), freeflowKmh: Math.round(ff),
+          level, source: 'live', trips: 0, demo: true, at: nowMs,
+        });
+        along += d;
+      });
+    }
+    // Geometry: walk the route coordinates alongside the annotations (same count + 1 per route).
+    const coords = r.geometry.coordinates;
+    let i = 0;
+    for (const leg of r.legs) for (let k = 0; k < (leg.annotation?.distance.length ?? 0); k++, i++) {
+      const st = this.states.get(`${leg.annotation!.nodes[k]}-${leg.annotation!.nodes[k + 1]}`);
+      if (st && coords[i + 1]) st.coords = [coords[i], coords[i + 1]];
+    }
+  }
+  inBox(box: Box, nowMs: number): SegmentState[] {
+    const out: SegmentState[] = [];
+    for (const s of this.states.values()) {
+      if (nowMs - s.at >= 30 * 60_000 || !s.coords.flat().every(Number.isFinite)) continue;
+      const [x, y] = s.coords[0];
+      if (x >= box.w && x <= box.e && y >= box.s && y <= box.n) { const { at, ...st } = s; void at; out.push(st); }
+    }
+    return out;
+  }
+}
+
 /** Live where at least 3 trips passed in the last 10 minutes, else the usual speed for this hour. */
-export function streetStates(store: Store, box: Box, nowMs: number): SegmentState[] {
+export function streetStates(store: Store, box: Box, nowMs: number, demo?: DemoTraffic): SegmentState[] {
   const live = store.live(box, nowMs);
   const seen = new Set(live.map(r => r.seg));
   const usual = store.usual(box, nowMs).filter(r => !seen.has(r.seg));
-  return [...live.map(r => toState(r, 'live')), ...usual.map(r => toState(r, 'usual'))]
+  for (const r of usual) seen.add(r.seg);
+  const sample = demo ? demo.inBox(box, nowMs).filter(s => !seen.has(s.seg)) : [];
+  return [...live.map(r => toState(r, 'live')), ...usual.map(r => toState(r, 'usual')), ...sample]
     .filter(s => s.coords.flat().every(Number.isFinite));
 }
 
@@ -34,7 +86,7 @@ export function toGeoJSON(states: SegmentState[]) {
     features: states.map(s => ({
       type: 'Feature' as const,
       geometry: { type: 'LineString' as const, coordinates: s.coords },
-      properties: { seg: s.seg, speedKmh: s.speedKmh, freeflowKmh: s.freeflowKmh, level: s.level, source: s.source, trips: s.trips },
+      properties: { seg: s.seg, speedKmh: s.speedKmh, freeflowKmh: s.freeflowKmh, level: s.level, source: s.source, trips: s.trips, demo: !!s.demo },
     })),
   };
 }
@@ -46,10 +98,14 @@ function boxOf(coords: Array<[number, number]>, pad = 0.002): Box {
 }
 
 /** Cost an OSRM route with known street speeds, and list the stretches whose traffic is known. */
-export function serveRoute(store: Store, r: OsrmMatching, nowMs: number): ServedRoute {
+export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: DemoTraffic): ServedRoute {
   const box = boxOf(r.geometry.coordinates);
   const known = new Map<string, { speed: number; level: Level; source: Source }>();
   for (const s of streetStates(store, box, nowMs)) known.set(s.seg, { speed: s.speedKmh, level: s.level, source: s.source });
+  if (demo) for (const leg of r.legs) leg.annotation?.nodes.forEach((n, k, all) => {
+    const key = `${n}-${all[k + 1]}`, d = demo.get(key, nowMs);
+    if (d && !known.has(key)) known.set(key, { speed: d.speedKmh, level: d.level, source: d.source });
+  });
 
   let along = 0, trafficS = 0;
   const spans: RouteSpan[] = [];

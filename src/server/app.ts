@@ -1,15 +1,16 @@
 /** HTTP API: probes in, street traffic and routes out. */
 import crypto from 'node:crypto';
 import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
 import { inKinshasa, type Fix } from './geo.ts';
 import { observationsFromMatch, type Osrm } from './osrm.ts';
 import { searchPlaces } from './places.ts';
 import type { Box, Store } from './store.ts';
-import { serveRoute, streetStates, toGeoJSON } from './traffic.ts';
+import { DemoTraffic, serveRoute, streetStates, toGeoJSON } from './traffic.ts';
 import { TripBuffer } from './trips.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 
-export interface AppDeps { store: Store; osrm: Osrm | null; salt: string; now?: () => number; logger?: boolean }
+export interface AppDeps { store: Store; osrm: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -30,11 +31,13 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, salt, now = Date.now, logger = false }: AppDeps) {
+export function buildApp({ store, osrm, salt, now = Date.now, logger = false, demoTraffic = false, webRoot }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
+  const demo = demoTraffic ? new DemoTraffic() : undefined;
+  if (webRoot) void app.register(fastifyStatic, { root: webRoot });
 
-  app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size }));
+  app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic }));
 
   app.post<{ Body: { trip?: string; vehicle?: string; points?: Fix[]; end?: boolean } }>('/api/probes', async (req, reply) => {
     const { trip, vehicle = 'car', points = [], end = false } = req.body ?? {};
@@ -59,8 +62,8 @@ export function buildApp({ store, osrm, salt, now = Date.now, logger = false }: 
   app.get<{ Querystring: { bbox?: string } }>('/api/traffic', async (req, reply) => {
     const box = parseBox(req.query.bbox);
     if (!box) return reply.code(400).send({ error: 'bbox' });
-    reply.header('cache-control', 'public, max-age=30');
-    return toGeoJSON(streetStates(store, box, now()));
+    reply.header('cache-control', demo ? 'no-store' : 'public, max-age=30');
+    return toGeoJSON(streetStates(store, box, now(), demo));
   });
 
   app.get<{ Querystring: { from?: string; to?: string } }>('/api/route', async (req, reply) => {
@@ -69,7 +72,8 @@ export function buildApp({ store, osrm, salt, now = Date.now, logger = false }: 
     if (!osrm) return reply.code(503).send({ error: 'routing not configured (OSRM_URL)' });
     const res = await osrm.route(from, to);
     if (res.code !== 'Ok' || !res.routes?.length) return reply.code(404).send({ error: 'no route' });
-    const routes = res.routes.map(r => serveRoute(store, r, now())).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
+    if (demo) demo.paint(res.routes[0], now());
+    const routes = res.routes.map(r => serveRoute(store, r, now(), demo)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
     return { routes };
   });
 

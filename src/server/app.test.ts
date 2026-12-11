@@ -72,3 +72,21 @@ test('bad input is refused', async () => {
 test('trip hashes change every day', () => {
   assert.notEqual(tripHash('s', 'trip', T0), tripHash('s', 'trip', T0 + 86_400_000));
 });
+
+test('sample traffic for testing puts a jam on the first route and shows it on the map', async () => {
+  const now = T0;
+  const app = buildApp({ store: new Store(), osrm: fakeOsrm, salt: 'test-salt-0123456789', now: () => now, demoTraffic: true });
+  const health = (await app.inject({ url: '/api/health' })).json();
+  assert.equal(health.demoTraffic, true);
+  const r = (await app.inject({ url: '/api/route?from=-4.33,15.30&to=-4.33,15.31' })).json().routes[0];
+  assert.ok(r.spans.some((s: any) => s.level === 'bouchon'), 'jam on the route');
+  assert.ok(r.trafficDurationS > r.durationS);
+  const fc = (await app.inject({ url: `/api/traffic?bbox=${BBOX}` })).json();
+  assert.ok(fc.features.some((f: any) => f.properties.demo && f.properties.level === 'bouchon'), 'jam shown on the map');
+});
+
+test('without the switch there is no sample traffic', async () => {
+  const app = buildApp({ store: new Store(), osrm: fakeOsrm, salt: 'test-salt-0123456789', now: () => T0 });
+  const r = (await app.inject({ url: '/api/route?from=-4.33,15.30&to=-4.33,15.31' })).json().routes[0];
+  assert.equal(r.spans.length, 0);
+});

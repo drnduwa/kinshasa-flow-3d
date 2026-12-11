@@ -1,6 +1,8 @@
 /** Starts the API. Settings come from environment variables (see .env.example). */
 import { buildApp } from './app.ts';
 import { httpOsrm } from './osrm.ts';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 
 const port = Number(process.env.PORT ?? 8787);
@@ -13,6 +15,10 @@ const store = new Store(process.env.DB_FILE ?? 'traffic.db');
 const osrm = process.env.OSRM_URL ? httpOsrm(process.env.OSRM_URL) : null;
 if (!osrm) console.warn('OSRM_URL not set: routing and map matching are off.');
 
-const app = buildApp({ store, osrm, salt, logger: true });
+const demoTraffic = process.env.DEMO_TRAFFIC === '1';
+if (demoTraffic) console.warn('DEMO_TRAFFIC=1: routes get sample traffic for testing.');
+// Serve the built app (dist/) from the same address when it exists.
+const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
+const app = buildApp({ store, osrm, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 await app.listen({ port, host: '0.0.0.0' });

@@ -41,6 +41,10 @@ npm run dev                   # app on :5173, /api proxied to :8787
 
 The **Démo** button drives the route for you, so the 3D view and alerts can be tried without being in a car.
 
+## Test it
+
+See [TESTING.md](TESTING.md): one command in Google Cloud Shell puts a test version on Cloud Run, with sample traffic for the Démo button (`DEMO_TRAFFIC=1`).
+
 ## Prototype
 
 `proto/` holds the clickable mock-up with a schematic map and fictional traffic, shown before the build.

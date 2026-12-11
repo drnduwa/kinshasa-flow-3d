@@ -30,6 +30,7 @@ export interface SegmentState {
   level: Level;
   source: Source;
   trips: number;
+  demo?: boolean;          // sample traffic for testing, not measured
 }
 
 /** A route as served to the app, with traffic along it. */
