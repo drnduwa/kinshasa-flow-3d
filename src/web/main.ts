@@ -5,6 +5,8 @@
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre 6 runs its tile worker from a separate file; bundle it so the built site serves it.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { carLayer } from './car-layer.ts';
 import { followOnly, getConsent, setConsent, startSharing, type Vehicle } from './gps.ts';
 import { LEVELS, type Level, type ServedRoute } from '../shared/traffic.ts';
@@ -14,6 +16,8 @@ const API = env.VITE_API ?? '/api';
 const STYLE = env.VITE_MAP_STYLE ?? 'https://tiles.openfreemap.org/styles/liberty';
 const DEMO_FACTOR = 5;
 const LEVEL_KMH: Record<Level, number> = { fluide: 40, modere: 22, bouchon: 9, bloque: 3 };
+
+maplibregl.setWorkerUrl(workerUrl);
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 type LngLat = [number, number];

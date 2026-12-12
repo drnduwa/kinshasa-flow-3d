@@ -4,5 +4,6 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: 'src/web',
   build: { outDir: '../../dist', emptyOutDir: true, chunkSizeWarningLimit: 2000 },
+  worker: { format: 'es' },
   server: { proxy: { '/api': 'http://localhost:8787' } },
 });
