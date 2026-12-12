@@ -1,6 +1,8 @@
 /**
  * OSRM client: map matching (GPS trace → OpenStreetMap street segments) and routing.
  * OSRM is open source and runs on our own server with the Kinshasa OpenStreetMap extract.
+ * For a small test, the public OSRM demo server (router.project-osrm.org) also works; its rules ask
+ * for an identifying User-Agent, no heavy use and credit to OSRM and OpenStreetMap.
  */
 import type { Fix } from './geo.ts';
 
@@ -20,7 +22,7 @@ export interface Osrm {
 export function httpOsrm(baseUrl: string, timeoutMs = 8000): Osrm {
   const base = baseUrl.replace(/\/$/, '');
   const get = async (url: string) => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'User-Agent': 'KinshasaFlow3D-test/0.1' } });
     const body = await res.json() as { code?: string };
     if (!res.ok && body.code !== 'NoMatch' && body.code !== 'NoRoute') throw new Error(`OSRM ${res.status} ${body.code ?? ''}`);
     return body;

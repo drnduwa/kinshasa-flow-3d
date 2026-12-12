@@ -2,7 +2,26 @@
 
 Une version de test, à ouvrir sur votre téléphone. Rien n'est fusionné dans `main`.
 
-## Mettre la version de test en ligne (une fois, environ 5 à 10 minutes)
+## Mettre la version de test en ligne avec Render (gratuit, sans facturation Google)
+
+Render héberge gratuitement la version de test. Les itinéraires viennent du serveur public de démonstration OSRM,
+prévu pour des essais légers. Rien n'est fusionné dans `main`.
+
+1. Créez un compte gratuit sur https://render.com en choisissant « GitHub » pour vous connecter.
+2. Dans Render : **New** puis **Blueprint**. Autorisez Render à lire le dépôt `drnduwa/kinshasa-flow-3d`.
+3. Choisissez la branche **phase-1**. Render lit le fichier `render.yaml` et propose le service
+   `kinshasa-flow-3d-test` (offre Free). Cliquez sur **Apply** / **Deploy Blueprint**.
+4. Attendez la fin de la construction (environ 5 à 10 minutes), puis ouvrez l'adresse
+   `https://kinshasa-flow-3d-test….onrender.com` affichée en haut de la page du service, sur votre téléphone.
+
+Bon à savoir sur l'offre gratuite :
+- Après 15 minutes sans visite, le service s'endort. La visite suivante le réveille en environ une minute.
+- Les trajets enregistrés sont effacés à chaque redémarrage (c'est une version de test).
+- Chaque nouveau changement poussé sur `phase-1` est remis en ligne automatiquement.
+
+Pour supprimer la version de test : page du service dans Render, **Settings**, puis **Delete Web Service**.
+
+## Autre possibilité : Google Cloud Run (demande une facturation Google ouverte)
 
 1. Ouvrez Google Cloud Shell : https://shell.cloud.google.com
    avec le compte Google du projet où tourne le serveur d'itinéraires actuel.
@@ -14,8 +33,6 @@ Une version de test, à ouvrir sur votre téléphone. Rien n'est fusionné dans 
 
 3. Si Cloud Shell demande d'autoriser gcloud, acceptez.
 4. À la fin, la commande affiche « Adresse de test : https://… ». Ouvrez cette adresse sur votre téléphone.
-
-Pour mettre à jour après de nouveaux changements : `cd kinshasa-flow-3d && git pull && bash deploy/cloudrun.sh`.
 
 ## Quoi tester
 
@@ -30,12 +47,8 @@ Le badge « Trafic de démonstration » rappelle que les couleurs sont des exemp
 
 ## Ce que ça coûte
 
-Cloud Run a une allocation gratuite de 2 millions de requêtes par mois par compte de facturation ;
-un test reste bien en dessous. Le premier trajet après une pause peut prendre quelques secondes
-(le serveur d'itinéraires se réveille).
+Render : 0 €. L'offre Free donne 750 heures par mois ; un service endormi ne les consomme pas.
+Le serveur public OSRM est gratuit pour des essais, mais ne doit pas servir à la vraie application.
 
-## Supprimer la version de test
-
-```
-gcloud run services delete kinshasa-flow-3d-test --region us-central1
-```
+Cloud Run (si un jour la facturation Google est rouverte) : allocation gratuite de 2 millions de requêtes par mois.
+Pour le supprimer : `gcloud run services delete kinshasa-flow-3d-test --region us-central1`

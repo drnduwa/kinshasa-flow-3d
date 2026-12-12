@@ -43,7 +43,7 @@ The **Démo** button drives the route for you, so the 3D view and alerts can be 
 
 ## Test it
 
-See [TESTING.md](TESTING.md): one command in Google Cloud Shell puts a test version on Cloud Run, with sample traffic for the Démo button (`DEMO_TRAFFIC=1`).
+See [TESTING.md](TESTING.md): `render.yaml` puts a free test version on Render (branch `phase-1`, sample traffic for the Démo button, routes from the public OSRM demo server). Cloud Run (`deploy/cloudrun.sh`) is the other option when Google billing is open.
 
 ## Prototype
 

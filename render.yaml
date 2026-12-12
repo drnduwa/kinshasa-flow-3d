@@ -1,0 +1,23 @@
+# Render Blueprint for the Kinshasa Flow 3D test version (free plan, sample traffic on).
+# Routing uses the public OSRM demo server, which is meant for light testing only.
+services:
+  - type: web
+    name: kinshasa-flow-3d-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: phase-1
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: OSRM_URL
+        value: https://router.project-osrm.org
+      - key: DEMO_TRAFFIC
+        value: "1"
+      - key: DB_FILE
+        value: /tmp/traffic.db
+      - key: PROBE_SALT
+        generateValue: true

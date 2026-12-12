@@ -22,7 +22,7 @@ interface Place { id: string; name: string; lat: number; lng: number }
 // ───────── Map ─────────
 const map: MLMap = new maplibregl.Map({
   container: 'map', style: STYLE, center: [15.31, -4.33], zoom: 12, maxPitch: 75,
-  maxBounds: [[14.9, -4.85], [16.0, -3.9]], attributionControl: { compact: true },
+  maxBounds: [[14.9, -4.85], [16.0, -3.9]], attributionControl: { compact: true, customAttribution: 'Itinéraires © OSRM' },
 });
 const car = carLayer(3);
 
