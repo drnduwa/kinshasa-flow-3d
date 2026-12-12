@@ -8,9 +8,11 @@ import { searchPlaces } from './places.ts';
 import type { Box, Store } from './store.ts';
 import { DemoTraffic, serveRoute, streetStates, toGeoJSON } from './traffic.ts';
 import { TripBuffer } from './trips.ts';
+import { heightAt, type HeightGrid } from './heights.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 
-export interface AppDeps { store: Store; osrm: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string }
+export interface AppDeps { store: Store; osrm: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
+  heights?: HeightGrid | null; publicConfig?: { maptilerKey?: string; googleKey?: string } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -31,13 +33,24 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, salt, now = Date.now, logger = false, demoTraffic = false, webRoot }: AppDeps) {
+export function buildApp({ store, osrm, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {} }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
   if (webRoot) void app.register(fastifyStatic, { root: webRoot });
 
-  app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic }));
+  app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
+
+  /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
+  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights }));
+
+  /** Heights (m) for building centres sent by the map: { pts: [[lng, lat], ...] } → { h: [...] }. */
+  app.post<{ Body: { pts?: unknown } }>('/api/heights', async (req, reply) => {
+    const pts = req.body?.pts;
+    if (!Array.isArray(pts) || pts.length > 4000) return reply.code(400).send({ error: 'pts must be an array of up to 4000 [lng, lat]' });
+    if (!heights) return { h: pts.map(() => 0) };
+    return { h: pts.map(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? heightAt(heights, Number(p[0]), Number(p[1])) : 0) };
+  });
 
   app.post<{ Body: { trip?: string; vehicle?: string; points?: Fix[]; end?: boolean } }>('/api/probes', async (req, reply) => {
     const { trip, vehicle = 'car', points = [], end = false } = req.body ?? {};

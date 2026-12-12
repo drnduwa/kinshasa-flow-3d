@@ -1,0 +1,113 @@
+/**
+ * Car models drawn in code with three.js (no downloaded asset, nothing to license).
+ * Units are metres, x forward, y up, z to the right. The hero car is detailed; traffic cars
+ * are low-poly so dozens can be drawn at once.
+ */
+import * as THREE from 'three';
+
+const mat = {
+  paint: (color: number) => new THREE.MeshStandardMaterial({ color, metalness: 0.15, roughness: 0.38 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x0f1b2a, metalness: 0.9, roughness: 0.08, transparent: true, opacity: 0.88, side: THREE.DoubleSide }),
+  tyre: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 }),
+  rim: new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 0.9, roughness: 0.25 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.6 }),
+  head: new THREE.MeshStandardMaterial({ color: 0xfff6d5, emissive: 0xfff2c2, emissiveIntensity: 0.6 }),
+  tail: new THREE.MeshStandardMaterial({ color: 0xb3121b, emissive: 0xff1a1a, emissiveIntensity: 0.5 }),
+  plate: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 }),
+};
+
+/** Side profile of a hatchback (x forward, y up), extruded across the car's width. */
+function bodyGeometry(len: number, width: number) {
+  const h = len / 2;
+  const p = new THREE.Shape();
+  p.moveTo(-h, 0.35);
+  p.lineTo(-h, 0.95);                              // rear bumper up to boot
+  p.quadraticCurveTo(-h + 0.05, 1.05, -h + 0.25, 1.08);
+  p.lineTo(-h + 0.55, 1.45);                       // rear window base to roof
+  p.quadraticCurveTo(-h + 0.7, 1.55, -h + 1.0, 1.55);
+  p.lineTo(h - 1.95, 1.55);                        // roof
+  p.quadraticCurveTo(h - 1.6, 1.53, h - 1.35, 1.25);
+  p.lineTo(h - 0.95, 1.0);                         // windscreen to bonnet
+  p.quadraticCurveTo(h - 0.2, 0.95, h - 0.05, 0.85);
+  p.quadraticCurveTo(h, 0.7, h, 0.5);              // nose
+  p.lineTo(h - 0.05, 0.35);
+  p.lineTo(-h, 0.35);
+  const g = new THREE.ExtrudeGeometry(p, { depth: width - 0.16, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 3, curveSegments: 10 });
+  g.translate(0, 0, -(width - 0.16) / 2);
+  return g;
+}
+
+function wheel(r = 0.33, w = 0.24) {
+  const g = new THREE.Group();
+  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 20), mat.tyre);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, w + 0.02, 12), mat.rim);
+  g.add(tyre, rim); g.rotation.x = Math.PI / 2;
+  return g;
+}
+
+/** Detailed car for the driver: about 4.2 m long, 1.8 m wide. */
+export function heroCar(color = 0xd71f3a) {
+  const len = 4.2, width = 1.8, g = new THREE.Group();
+  g.add(new THREE.Mesh(bodyGeometry(len, width), mat.paint(color)));
+  // Glass: side windows, windscreen and rear window as thin dark panels on the cabin.
+  const side = new THREE.Shape();
+  side.moveTo(-1.45, 1.12); side.lineTo(-1.15, 1.48); side.lineTo(0.2, 1.48); side.lineTo(0.62, 1.12); side.lineTo(-1.45, 1.12);
+  for (const z of [width / 2 + 0.01, -width / 2 - 0.01]) {
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(side), mat.glass); m.position.z = z; g.add(m);
+  }
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.02, width - 0.3), mat.glass);
+  screen.position.set(0.66 + 0.015, 1.28 + 0.027, 0); screen.rotation.z = -0.503; g.add(screen);
+  const rear = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.02, width - 0.35), mat.glass);
+  rear.position.set(-1.7 - 0.023, 1.265 + 0.019, 0); rear.rotation.z = 0.89; g.add(rear);
+  // Wheels, bumpers, lights, mirrors, plate.
+  for (const [x, z] of [[1.3, 0.83], [1.3, -0.83], [-1.25, 0.83], [-1.25, -0.83]]) { const w = wheel(); w.position.set(x, 0.33, z); g.add(w); }
+  const bumper = (x: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, width - 0.05), mat.trim); b.position.set(x, 0.42, 0); g.add(b); };
+  bumper(len / 2 + 0.02); bumper(-len / 2 - 0.04);
+  for (const z of [0.6, -0.6]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.42), mat.head); hl.position.set(len / 2 + 0.03, 0.78, z); g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.36), mat.tail); tl.position.set(-len / 2 - 0.05, 0.92, z); g.add(tl);
+    const mir = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.2), mat.paint(color)); mir.position.set(0.55, 1.12, Math.sign(z) * (width / 2 + 0.12)); g.add(mir);
+  }
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.5), mat.plate); plate.position.set(-len / 2 - 0.09, 0.6, 0); g.add(plate);
+  return g;
+}
+
+/** Low-poly traffic car: body + cabin + wheels, merged per material for instancing. */
+export function trafficParts() {
+  const body = new THREE.BoxGeometry(4.1, 0.75, 1.75); body.translate(0, 0.72, 0);
+  const cabin = new THREE.BoxGeometry(2.1, 0.62, 1.6); cabin.translate(-0.25, 1.4, 0);
+  const windows = new THREE.BoxGeometry(2.14, 0.34, 1.63); windows.translate(-0.25, 1.36, 0);   // dark band round the cabin
+  const tyres: THREE.BufferGeometry[] = [];
+  for (const [x, z] of [[1.3, 0.8], [1.3, -0.8], [-1.25, 0.8], [-1.25, -0.8]]) {
+    const t = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 10); t.rotateX(Math.PI / 2); t.translate(x, 0.33, z); tyres.push(t);
+  }
+  return { body, cabin, windows, tyres: mergeAll(tyres), glass: mat.glass, tyre: mat.tyre };
+}
+
+function mergeAll(gs: THREE.BufferGeometry[]) {
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  let off = 0;
+  for (const g of gs) {
+    const p = g.getAttribute('position'), n = g.getAttribute('normal'), i = g.getIndex()!;
+    for (let k = 0; k < p.count; k++) { pos.push(p.getX(k), p.getY(k), p.getZ(k)); nor.push(n.getX(k), n.getY(k), n.getZ(k)); }
+    for (let k = 0; k < i.count; k++) idx.push(i.getX(k) + off);
+    off += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setIndex(idx);
+  return out;
+}
+
+/** Soft dark ellipse under a car, standing in for a shadow. */
+export function shadowMesh(len = 4.8, width = 2.3) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 4, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(len, width),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.03;
+  return m;
+}

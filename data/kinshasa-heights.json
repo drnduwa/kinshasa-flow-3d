@@ -1,0 +1,9 @@
+{
+ "west": 15.13,
+ "north": -4.2,
+ "step": 8e-05,
+ "cols": 5875,
+ "rows": 4375,
+ "unitM": 0.5,
+ "source": "Google Open Buildings 2.5D Temporal, 2023 (CC BY 4.0)"
+}

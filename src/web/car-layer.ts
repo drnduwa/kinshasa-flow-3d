@@ -1,50 +1,85 @@
-/** The 3D car, drawn with three.js inside MapLibre as a custom layer. */
+/** The driver's car and the traffic cars, drawn with three.js inside MapLibre as one custom layer. */
 import * as THREE from 'three';
 import * as maplibregl from 'maplibre-gl';
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl';
+import { heroCar, shadowMesh, trafficParts } from './car-model.ts';
 
-function buildCar() {
-  const g = new THREE.Group();
-  const mat = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive: emissive ? color : 0, emissiveIntensity: emissive });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.2, 1.9), mat(0xe11d48)); body.position.y = 0.95; g.add(body);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.7), mat(0x1e293b)); cabin.position.set(-0.3, 1.95, 0); g.add(cabin);
-  const wheel = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 12); wheel.rotateX(Math.PI / 2);
-  for (const [x, z] of [[1.4, 0.95], [1.4, -0.95], [-1.4, 0.95], [-1.4, -0.95]]) {
-    const w = new THREE.Mesh(wheel, mat(0x111111)); w.position.set(x, 0.45, z); g.add(w);
-  }
-  for (const z of [0.6, -0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.3, 0.4), mat(0xfff7cc, 1)); l.position.set(2.22, 1.1, z); g.add(l); }
-  const ring = new THREE.Mesh(new THREE.RingGeometry(3.4, 4, 32), new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
-  return g;
+export interface TrafficCar { lng: number; lat: number; heading: number; color: number }
+export interface CarLayer extends CustomLayerInterface {
+  setPose(lng: number, lat: number, headingDeg: number): void;
+  setTraffic(cars: TrafficCar[]): void;
+  setDaylight(sunAzimuthDeg: number, sunElevationDeg: number, night: boolean): void;
 }
 
-/** Car model in metres, x forward. `scale` enlarges it so it reads well from the chase camera. */
-export function carLayer(scale = 3): CustomLayerInterface & { setPose(lng: number, lat: number, headingDeg: number): void } {
-  let map: MLMap, renderer: THREE.WebGLRenderer;
-  const camera = new THREE.Camera(), scene = new THREE.Scene(), car = buildCar();
-  scene.add(car, new THREE.HemisphereLight(0xffffff, 0x777777, 1.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(30, 80, 40); scene.add(sun);
+const MAX_TRAFFIC = 160;
+
+/** `scale` enlarges every car the same amount so it reads well from the chase camera. */
+export function carLayer(scale = 1.8): CarLayer {
+  let map: MLMap | undefined, renderer: THREE.WebGLRenderer | undefined;
+  const camera = new THREE.Camera(), scene = new THREE.Scene();
+  const hero = heroCar(), heroShadow = shadowMesh();
+  const heroRoot = new THREE.Group(); heroRoot.add(hero, heroShadow); scene.add(heroRoot);
+
+  const parts = trafficParts();
+  const bodyMat = new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 });
+  const bodies = new THREE.InstancedMesh(parts.body, bodyMat, MAX_TRAFFIC);
+  const cabins = new THREE.InstancedMesh(parts.cabin, bodyMat, MAX_TRAFFIC);
+  const windows = new THREE.InstancedMesh(parts.windows, parts.glass, MAX_TRAFFIC);
+  const tyres = new THREE.InstancedMesh(parts.tyres, parts.tyre, MAX_TRAFFIC);
+  const shadowGeo = shadowMesh(4.6, 2.2);
+  const shadows = new THREE.InstancedMesh(shadowGeo.geometry, shadowGeo.material as THREE.Material, MAX_TRAFFIC);
+  for (const m of [bodies, cabins, windows, tyres, shadows]) { m.count = 0; m.frustumCulled = false; scene.add(m); }
+
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.2);
+  // Scene axes are mercator: x east, y south, z up.
+  hemi.position.set(0, 0, 1);
+  const sun = new THREE.DirectionalLight(0xffffff, 2.6); sun.position.set(40, -30, 80);
+  scene.add(hemi, sun);
+
   let pose = { lng: 15.3, lat: -4.33, heading: 0 };
+  let traffic: TrafficCar[] = [];
+  const tmp = new THREE.Matrix4(), rotX = new THREE.Matrix4().makeRotationX(Math.PI / 2), col = new THREE.Color();
+
+  /** Matrix placing a car at lng/lat, heading clockwise from north, relative to the mercator origin. */
+  function place(out: THREE.Matrix4, lng: number, lat: number, heading: number, origin: maplibregl.MercatorCoordinate) {
+    const mc = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0);
+    const s = mc.meterInMercatorCoordinateUnits() * scale;
+    return out.makeTranslation(mc.x - origin.x, mc.y - origin.y, 0)
+      .scale(new THREE.Vector3(s, -s, s)).multiply(rotX)
+      .multiply(tmp.makeRotationY(((90 - heading) * Math.PI) / 180));
+  }
+
   return {
     id: 'kf-car', type: 'custom', renderingMode: '3d',
     setPose(lng, lat, heading) { pose = { lng, lat, heading }; map?.triggerRepaint(); },
+    setTraffic(cars) { traffic = cars.slice(0, MAX_TRAFFIC); map?.triggerRepaint(); },
+    setDaylight(az, elev, night) {
+      const a = (az * Math.PI) / 180, e = (Math.max(5, elev) * Math.PI) / 180;
+      sun.position.set(Math.sin(a) * Math.cos(e) * 100, -Math.cos(a) * Math.cos(e) * 100, Math.sin(e) * 100);
+      sun.intensity = night ? 0.4 : 2.6; hemi.intensity = night ? 0.8 : 2.2;
+      map?.triggerRepaint();
+    },
     onAdd(m, gl) {
       map = m;
-      renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+      // The layer is added again when the style changes (night mode): keep one renderer per canvas.
+      renderer ??= new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
       renderer.autoClear = false;
     },
     render(_gl, args) {
-      const mc = maplibregl.MercatorCoordinate.fromLngLat([pose.lng, pose.lat], 0);
-      const s = mc.meterInMercatorCoordinateUnits() * scale;
-      // Heading: 0 = north, clockwise. Model faces +x (east) → rotate about the vertical axis.
-      const rot = new THREE.Matrix4().makeRotationY(((90 - pose.heading) * Math.PI) / 180);
-      const m = new THREE.Matrix4()
-        .makeTranslation(mc.x, mc.y, mc.z)
-        .scale(new THREE.Vector3(s, -s, s))
-        .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2))
-        .multiply(rot);
+      if (!renderer) return;
+      const origin = maplibregl.MercatorCoordinate.fromLngLat([pose.lng, pose.lat], 0);
+      heroRoot.matrixAutoUpdate = false;
+      place(heroRoot.matrix, pose.lng, pose.lat, pose.heading, origin);
+      const m = new THREE.Matrix4();
+      traffic.forEach((c, i) => {
+        place(m, c.lng, c.lat, c.heading, origin);
+        bodies.setMatrixAt(i, m); cabins.setMatrixAt(i, m); windows.setMatrixAt(i, m); tyres.setMatrixAt(i, m); shadows.setMatrixAt(i, m);
+        bodies.setColorAt(i, col.setHex(c.color)); cabins.setColorAt(i, col);
+      });
+      for (const im of [bodies, cabins, windows, tyres, shadows]) { im.count = traffic.length; im.instanceMatrix.needsUpdate = true; }
+      for (const im of [bodies, cabins]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
       const proj = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]);
-      camera.projectionMatrix = proj.multiply(m);
+      camera.projectionMatrix = proj.multiply(new THREE.Matrix4().makeTranslation(origin.x, origin.y, 0));
       renderer.resetState();
       renderer.render(scene, camera);
     },

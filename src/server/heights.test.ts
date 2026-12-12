@@ -1,0 +1,23 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildApp } from './app.ts';
+import { heightAt, type HeightGrid } from './heights.ts';
+import { Store } from './store.ts';
+
+const grid: HeightGrid = { west: 15, north: -4, step: 0.001, cols: 10, rows: 10, unitM: 0.5, cells: new Uint8Array(100) };
+grid.cells[5 * 10 + 5] = 40;   // 20 m building in cell row 5, col 5
+
+test('heightAt finds the tallest building next to the point', () => {
+  assert.equal(heightAt(grid, 15.0055, -4.0055), 20);
+  assert.equal(heightAt(grid, 15.0065, -4.0045), 20);   // one cell off still counts
+  assert.equal(heightAt(grid, 15.0015, -4.0015), 0);
+  assert.equal(heightAt(grid, 14, -3), 0);               // outside the grid
+});
+
+test('/api/heights answers per point, /api/config gives only the keys set', async () => {
+  const app = buildApp({ store: new Store(':memory:'), osrm: null, salt: 'x'.repeat(20), heights: grid, publicConfig: { maptilerKey: 'mt' } });
+  const res = await app.inject({ method: 'POST', url: '/api/heights', payload: { pts: [[15.0055, -4.0055], [15.0015, -4.0015], 'bad'] } });
+  assert.deepEqual(res.json(), { h: [20, 0, 0] });
+  assert.equal((await app.inject({ method: 'POST', url: '/api/heights', payload: { pts: 'no' } })).statusCode, 400);
+  assert.deepEqual((await app.inject('/api/config')).json(), { maptilerKey: 'mt', googleKey: null, heights: true });
+});

@@ -45,6 +45,15 @@ Pour supprimer la version de test : page du service dans Render, **Settings**, p
 
 Le badge « Trafic de démonstration » rappelle que les couleurs sont des exemples, pas des mesures.
 
+## Réalisme (boutons à droite de la carte)
+
+- **Jour·A / Nuit·A** : le jour et la nuit suivent le vrai soleil de Kinshasa (A = automatique). Appuyez pour forcer le jour ou la nuit.
+- **Autos** : des voitures d'exemple roulent dans les rues, plus nombreuses et plus lentes là où le trafic est lent. Ce sont des décors, pas des mesures.
+- Les bâtiments ont leur vraie hauteur (données Google Open Buildings 2023) et des façades de couleurs variées.
+- **Sat.** apparaît seulement si `MAPTILER_KEY` est rempli dans Render (Environment). Compte gratuit sur maptiler.com, sans carte bancaire ; l'offre gratuite est réservée aux essais.
+- **Google 3D** apparaît seulement si `GOOGLE_MAPS_KEY` est rempli. Il faut un projet Google Cloud avec la facturation ouverte et l'API « Map Tiles » activée. Les 1 000 premiers chargements par mois sont gratuits, ensuite 6 $ les 1 000.
+  Si Google refuse, un message l'explique et la carte normale revient.
+
 ## Ce que ça coûte
 
 Render : 0 €. L'offre Free donne 750 heures par mois ; un service endormi ne les consomme pas.

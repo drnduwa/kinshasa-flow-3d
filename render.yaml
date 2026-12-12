@@ -21,3 +21,7 @@ services:
         value: /tmp/traffic.db
       - key: PROBE_SALT
         generateValue: true
+      - key: MAPTILER_KEY
+        sync: false
+      - key: GOOGLE_MAPS_KEY
+        sync: false

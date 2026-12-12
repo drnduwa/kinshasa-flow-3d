@@ -56,3 +56,10 @@ Build it with `npx vite build --config vite.proto.config.js`.
 3. Routing on live speeds inside OSRM (traffic updates) rather than costing OSRM's routes.
 4. Street traffic search: now vs usual, busy hours, "watch this street".
 5. Telraam sensors, per-segment forecasts, Lingala voice.
+
+## Realism layer
+
+- Cars are drawn in code with three.js (`src/web/car-model.ts`); sample traffic cars drive real streets from the map tiles (`src/web/traffic-sim.ts`). They are decoration, not data.
+- Building heights: `data/kinshasa-heights.*` is a 9 m grid made by `infra/buildings/make_heights.py` from Google Open Buildings 2.5D Temporal, 2023 (CC BY 4.0). The API answers `POST /api/heights`.
+- Day and night follow the sun over Kinshasa (OpenFreeMap "liberty" and "dark" styles).
+- Optional, switched on by environment keys: `MAPTILER_KEY` (satellite ground) and `GOOGLE_MAPS_KEY` (Google Photorealistic 3D Tiles through deck.gl). `GET /api/config` tells the app which are set.
