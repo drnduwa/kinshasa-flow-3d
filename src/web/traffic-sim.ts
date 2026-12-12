@@ -15,7 +15,7 @@ interface Road { pts: LngLat[]; cum: number[]; len: number; level: Level; key: s
 const CHUNK_M = 50;
 interface Car { road: Road; dir: 1 | -1; d: number; v: number; vmax: number; jitter: number; kind: ThingKind; len: number; accent: number; color: number; stuck: number; pos: LngLat; heading: number }
 
-export const CAR_SCALE = 1.5;                 // every car is drawn 1.5 × real size so it reads from the chase camera
+export const CAR_SCALE = 1.1;                 // close to real size (1.5 looked like toys); still readable from the chase camera
 const CAR_LEN = 4.2 * CAR_SCALE, CAR_W = 1.8 * CAR_SCALE;
 const LANE_OFFSET = CAR_W / 2 + 0.9;          // centre of the right-hand lane, metres from the street's centre line
 const MIN_GAP = 2.5, HEADWAY_S = 1.1;
@@ -37,13 +37,8 @@ const metres = (a: LngLat, b: LngLat) => Math.hypot(rad(b[0] - a[0]) * Math.cos(
 const bearing = (a: LngLat, b: LngLat) => ((Math.atan2((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1]) * 180) / Math.PI + 360) % 360;
 
 // ───────── Sample street traffic for the demo (the same rule in the map style and in the car simulation) ─────────
-const CLASS_W: Record<string, number> = { motorway: 3, trunk: 3, primary: 4, secondary: 2, tertiary: 1 };
-const BY_INDEX: Level[] = ['fluide', 'fluide', 'fluide', 'modere', 'modere', 'bouchon', 'bloque'];
-export function demoLevel(props: Record<string, unknown> | null | undefined): Level {
-  const cls = String(props?.class ?? ''); if (!(cls in CLASS_W)) return 'fluide';
-  const name = String(props?.name ?? props?.['name:latin'] ?? 'x');
-  return BY_INDEX[(name.length + CLASS_W[cls]) % 7];
-}
+import { demoLevel } from '../shared/traffic.ts';
+export { demoLevel };
 /** MapLibre expression giving the same level as demoLevel() for a street feature. */
 export function demoLevelExpression(colours: Record<Level, string>): ExpressionSpecification {
   const idx: ExpressionSpecification = ['%', ['+', ['length', ['to-string', ['coalesce', ['get', 'name'], ['get', 'name:latin'], 'x']]],

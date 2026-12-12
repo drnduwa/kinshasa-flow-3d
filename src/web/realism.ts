@@ -23,14 +23,16 @@ export function sunPosition(date: Date, lat: number, lng: number) {
 }
 
 /** Sky colours and the light that shades buildings, for the current sun. */
-export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: number }, night: boolean, raining = false) {
+export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: number }, night: boolean, raining = false, eyeLevel = false) {
   const golden = !night && !raining && sun.elevation < 12;
-  map.setSky(raining && !night
+  // At eye level the street is near the horizon, so the fog is kept to the far distance or it hides the road.
+  const sky = (o: Record<string, string | number>) => eyeLevel ? { ...o, 'fog-ground-blend': 0.08, 'horizon-fog-blend': 0.25 } : o;
+  map.setSky(sky(raining && !night
     ? { 'sky-color': '#8a96a3', 'horizon-color': '#aab4bf', 'fog-color': '#b8c0c8', 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.8, 'fog-ground-blend': 0.6 }
     : night
     ? { 'sky-color': '#0b1830', 'horizon-color': '#1d2b4a', 'fog-color': '#0d1526', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 }
     : { 'sky-color': golden ? '#f3b27a' : '#7fb8ec', 'horizon-color': golden ? '#ffd9a8' : '#dcecf8', 'fog-color': golden ? '#f4dcc2' : '#e8eef3',
-        'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 });
+        'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 }) as Parameters<MLMap['setSky']>[0]);
   // MapLibre light position: [radial, azimuthal (deg from north), polar (deg from straight up)].
   map.setLight({ anchor: 'map', color: night ? '#8090b8' : golden ? '#ffd2a0' : '#ffffff', intensity: night ? 0.15 : 0.45,
     position: [1.3, sun.azimuth, Math.min(85, Math.max(10, 90 - Math.max(5, sun.elevation)))] });
@@ -51,7 +53,7 @@ const BUSY = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
 
 export interface BuildingsHandle { refresh(force?: boolean): void; setNight(n: boolean): void; setVisible(v: boolean): void; hasHeights: boolean }
 
-export function realBuildings(map: MLMap, api: string, hasHeights: boolean): BuildingsHandle {
+export function realBuildings(map: MLMap, api: string, hasHeights: boolean, isLandmark: (p: GeoJSON.Polygon | GeoJSON.MultiPolygon) => boolean = () => false): BuildingsHandle {
   const cache = new Map<string, number>();
   let night = false, visible = true, busy = false, lastCentre: [number, number] = [0, 0], lastCount = -1;
 
@@ -59,7 +61,8 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
     const m: unknown[] = ['match', ['%', ['get', prop], pal.length]]; pal.forEach((c, i) => m.push(i, c)); m.push(pal[0]);
     return m as ExpressionSpecification;
   };
-  const facadeExpr = () => pick('c', night ? NIGHT_FACADES : DAY_FACADES);
+  // Important places stand out in gold, day and night.
+  const facadeExpr = (): ExpressionSpecification => ['case', ['==', ['get', 'lm'], 1], night ? '#d4a017' : '#f2c14e', pick('c', night ? NIGHT_FACADES : DAY_FACADES)];
   const shopExpr = () => pick('c', night ? SHOP_NIGHT : SHOP_DAY);
   const signExpr = () => pick('c', night ? SIGN_NIGHT : SIGN_DAY);
 
@@ -133,7 +136,8 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
         const h = Math.min(80, known >= 2.5 ? known : i.osmH > 3 && i.osmH !== 5 ? i.osmH : 3 + (hash % 3) * 0.6);
         const shop = facesBusy(i.centre) ? 1 : 0;
         const st = shop ? Math.min(h * 0.75, 2.7) : 0, b = shop ? Math.min(h, st + 0.6) : 0;   // shop front, then sign band
-        return { type: 'Feature', properties: { h: Math.round(h * 10) / 10, c: hash % 10, shop, st: Math.round(st * 10) / 10, b: Math.round(b * 10) / 10 }, geometry: i.poly };
+        const lm = isLandmark(i.poly) ? 1 : 0;
+        return { type: 'Feature', properties: { lm, h: Math.round((lm ? Math.max(h, 9) : h) * 10) / 10, c: hash % 10, shop: lm ? 0 : shop, st: Math.round(st * 10) / 10, b: Math.round(b * 10) / 10 }, geometry: i.poly };
       });
       ensureLayer();
       (map.getSource('kf-buildings') as GeoJSONSource).setData({ type: 'FeatureCollection', features });

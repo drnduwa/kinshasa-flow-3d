@@ -144,9 +144,9 @@ export function walkerModel() {
 }
 
 // ───────── Kinshasa street life, drawn with instancing (one draw call per part) ─────────
-export type ThingKind = 'car' | 'taxi' | 'bus' | 'moto' | 'walker' | 'vendor' | 'stall';
+export type ThingKind = 'car' | 'taxi' | 'bus' | 'moto' | 'walker' | 'vendor' | 'stall' | 'beacon' | 'tower';
 /** A part of a thing: geometry plus a fixed colour, or 'main' / 'accent' for the per-instance colours. */
-export interface Part { geo: THREE.BufferGeometry; color: number | 'main' | 'accent'; glass?: boolean }
+export interface Part { geo: THREE.BufferGeometry; color: number | 'main' | 'accent'; glass?: boolean; glow?: boolean }
 
 function box(w: number, h: number, d: number, x: number, y: number, z = 0) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; }
 function wheels(xs: number[], half: number, r = 0.33) {
@@ -177,5 +177,12 @@ export function thingParts(): Record<ThingKind, Part[]> {
     stall: [{ geo: box(1.6, 0.08, 0.9, 0, 0.85), color: 0x8b5a2b }, { geo: box(1.5, 0.18, 0.8, 0, 0.98), color: 'accent' },
       { geo: new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6).translate(0, 1.1, 0), color: 0x52525b },
       { geo: new THREE.ConeGeometry(1.4, 0.55, 10, 1, true).translate(0, 2.3, 0), color: 'main' }],
+    // Marker over an important place: a slim gold mast with a turning diamond on top, seen from far.
+    beacon: [{ geo: new THREE.CylinderGeometry(0.25, 0.25, 26, 8).translate(0, 13, 0), color: 'main' },
+      { geo: new THREE.OctahedronGeometry(2.2).translate(0, 29, 0), color: 'main', glow: true }],
+    // The Tour de l'Échangeur (about 210 m): concrete shaft and its flared top, at true size.
+    tower: [{ geo: new THREE.CylinderGeometry(4, 9, 190, 4).translate(0, 95, 0), color: 0xd6d3cb },
+      { geo: new THREE.CylinderGeometry(12, 5, 14, 4).translate(0, 197, 0), color: 0xc9c3b6 },
+      { geo: new THREE.CylinderGeometry(0.6, 0.6, 20, 6).translate(0, 214, 0), color: 0xdc2626, glow: true }],
   };
 }

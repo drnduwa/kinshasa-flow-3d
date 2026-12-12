@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 import { loadHeights } from './heights.ts';
+import { nominatim } from './streets.ts';
 
 const port = Number(process.env.PORT ?? 8787);
 const salt = process.env.PROBE_SALT;
@@ -25,6 +26,8 @@ const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const heights = loadHeights(fileURLToPath(new URL('../../data/kinshasa-heights', import.meta.url)));
 if (!heights) console.warn('No building-height grid in data/: buildings use map heights.');
 const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined };
-const app = buildApp({ store, osrm, osrmFoot, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig });
+// Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
+const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
+const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 await app.listen({ port, host: '0.0.0.0' });

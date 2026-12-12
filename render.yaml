@@ -17,6 +17,8 @@ services:
         value: https://router.project-osrm.org
       - key: OSRM_FOOT_URL
         value: https://routing.openstreetmap.de/routed-foot
+      - key: GEOCODER_URL
+        value: https://nominatim.openstreetmap.org
       - key: DEMO_TRAFFIC
         value: "1"
       - key: DB_FILE

@@ -44,3 +44,13 @@ export interface ServedRoute {
   steps: RouteStep[];
   spans: RouteSpan[];      // stretches with known traffic, along the route
 }
+
+// ───────── Sample street traffic for DEMO_TRAFFIC (same rule on the map, in the sample cars and in street reports) ─────────
+const CLASS_W: Record<string, number> = { motorway: 3, trunk: 3, primary: 4, secondary: 2, tertiary: 1 };
+const BY_INDEX: Level[] = ['fluide', 'fluide', 'fluide', 'modere', 'modere', 'bouchon', 'bloque'];
+/** Demo level of a street from its OpenStreetMap class and name; 'fluide' for small streets. Not a measurement. */
+export function demoLevel(props: Record<string, unknown> | null | undefined): Level {
+  const cls = String(props?.class ?? ''); if (!(cls in CLASS_W)) return 'fluide';
+  const name = String(props?.name ?? props?.['name:latin'] ?? 'x');
+  return BY_INDEX[(name.length + CLASS_W[cls]) % 7];
+}

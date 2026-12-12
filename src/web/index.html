@@ -102,7 +102,29 @@ dialog p{color:var(--soft);margin:0 0 10px}
 .langs button,.modes button{min-height:34px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-weight:700;font-size:12px}
 .modes button{flex:1;min-height:40px;font-size:13px}
 .langs button[aria-pressed=true],.modes button[aria-pressed=true]{background:var(--yel);color:#111;border-color:var(--yel)}
+/* Inside view: a hint of the dashboard (car) or the handlebar (moto), above the speed panel. */
+.cockpit{position:absolute;left:0;right:0;bottom:84px;height:16%;pointer-events:none;z-index:1;display:none}
+.cockpit svg{position:absolute;inset:0;width:100%;height:100%;display:none}
+.cockpit.car,.cockpit.moto{display:block}
+.cockpit.car .dash,.cockpit.moto .bars{display:block}
+#passing{position:absolute;left:10px;right:70px;top:84px;padding:10px 12px;border-color:var(--yel);font-weight:700;z-index:2}
 #err{position:absolute;left:10px;right:10px;top:10px;padding:10px 12px;display:none;border-color:var(--o)}
+#reportBtn{position:absolute;left:10px;bottom:200px;width:72px;height:72px;border-radius:50%;border:3px solid #fff;background:#dc2626;color:#fff;font:800 14px/1.1 Archivo,Inter,sans-serif;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+body.nav #reportBtn{bottom:96px}
+body.nav #fc,body.nav #fcNote{display:none}
+#fc{position:absolute;left:10px;top:10px;display:flex;gap:4px;z-index:2;padding:4px;border-radius:12px;background:rgba(18,34,51,.92)}
+#fc button{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);font-weight:800;font-size:12px}
+#fc button[aria-pressed=true]{background:var(--yel);color:#111;border-color:var(--yel)}
+#fcNote{position:absolute;left:10px;right:70px;top:58px;padding:8px 10px;font-size:12px;z-index:2;border-color:var(--yel)}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.kind{min-height:72px;border-radius:14px;border:3px solid;background:var(--panel);font:800 16px/1.2 Archivo,Inter,sans-serif;display:flex;align-items:center;gap:10px;padding:0 12px;text-align:left}
+.kind i{width:18px;height:18px;border-radius:50%;flex:none;border:2px solid #fff}
+#stReport .lvl{display:inline-block;padding:4px 10px;border-radius:8px;color:#fff;font-weight:800;margin:4px 0 8px}
+#stLines div{padding:3px 0;font-size:14px}
+#stFc{display:flex;gap:6px;margin-top:8px}
+#stFc span{flex:1;text-align:center;padding:6px 4px;border-radius:8px;color:#fff;font-weight:700;font-size:12px}
+#incCard{position:absolute;left:10px;right:10px;bottom:96px;padding:12px;z-index:4}
+#incCard h2{margin:0 0 4px;font:800 18px/1.2 Archivo,Inter,sans-serif}
 </style>
 </head>
 <body>
@@ -114,8 +136,14 @@ dialog p{color:var(--soft);margin:0 0 10px}
   </header>
   <div id="stage">
     <div id="map" aria-label="Carte de Kinshasa"></div>
+    <div id="cockpit" class="cockpit" aria-hidden="true">
+      <svg class="dash" viewBox="0 0 400 120" preserveAspectRatio="none"><path d="M0 120V58Q200 8 400 58V120Z" fill="#111827"/><path d="M0 58Q200 8 400 58" stroke="#374151" stroke-width="4" fill="none"/><path d="M120 120a80 70 0 0 1 160 0" stroke="#0b0f17" stroke-width="16" fill="none"/></svg>
+      <svg class="bars" viewBox="0 0 400 120" preserveAspectRatio="none"><path d="M40 92Q200 60 360 92" stroke="#1f2937" stroke-width="12" fill="none" stroke-linecap="round"/><rect x="20" y="82" width="50" height="22" rx="10" fill="#0b0f17"/><rect x="330" y="82" width="50" height="22" rx="10" fill="#0b0f17"/><circle cx="200" cy="96" r="20" fill="#111827"/><circle cx="200" cy="96" r="12" fill="#facc15"/></svg>
+    </div>
+    <div id="passing" class="card" role="status" hidden><span id="passingText"></span></div>
     <div id="err" class="card" role="alert"></div>
     <div id="tools" aria-label="Affichage de la carte">
+      <button class="icon" id="view" aria-pressed="true" aria-label="Vue dans la rue ou d'en haut">Rue</button>
       <button class="icon" id="night" aria-pressed="false" aria-label="Jour ou nuit (A = automatique)">Jour·A</button>
       <button class="icon" id="cars" aria-pressed="false" aria-label="Voitures sur les rues" data-i18n="cars">Autos</button>
       <button class="icon" id="life" aria-pressed="true" aria-label="Gens et vendeurs" data-i18n="people">Gens</button>
@@ -124,6 +152,37 @@ dialog p{color:var(--soft);margin:0 0 10px}
       <button class="icon" id="g3d" aria-pressed="false" aria-label="Ville en 3D photo-réelle Google" hidden>Google 3D</button>
     </div>
     <div id="gcredits" hidden></div>
+    <div id="fc" role="group" aria-label="Prévision">
+      <button data-fc="0" aria-pressed="true" data-i18n="fc.now">Maintenant</button><button data-fc="10" aria-pressed="false">+10 min</button><button data-fc="60" aria-pressed="false">+1 h</button>
+    </div>
+    <div id="fcNote" class="card" hidden data-i18n="fc.note"></div>
+    <button id="reportBtn" data-i18n="report">Signaler</button>
+
+    <div id="reportSheet" class="sheet show" hidden>
+      <h2 data-i18n="report.title">Qu'est-ce que vous voyez ?</h2>
+      <p class="sub" id="repWhere"></p>
+      <div id="repMoving"><p data-i18n="report.moving"></p><button class="btn pri" id="repPassenger" data-i18n="report.passenger"></button></div>
+      <div id="repKinds" class="kinds"></div>
+      <div class="row"><button class="btn" id="repCancel" data-i18n="cancel">Annuler</button></div>
+    </div>
+
+    <div id="incCard" class="card" hidden>
+      <h2 id="incTitle"></h2><p class="sub" id="incAge"></p>
+      <div class="row"><button class="btn pri" id="incStill" data-i18n="inc.still"></button><button class="btn" id="incGone" data-i18n="inc.gone"></button><button class="btn" id="incClose" data-i18n="close"></button></div>
+    </div>
+
+    <div id="streetSheet" class="sheet show" hidden>
+      <h2 data-i18n="streets">Trafic d'une rue</h2>
+      <div class="row" style="margin:0 0 8px"><input id="stQ" class="field" type="search" data-i18n-ph="streets.ph" autocomplete="off" style="margin:0;flex:1"><button class="btn pri" id="stGo" data-i18n="streets.go">Chercher</button></div>
+      <ul id="stList" class="list"></ul>
+      <div id="stReport" hidden>
+        <strong id="stName"></strong><br><span class="lvl" id="stLevel"></span>
+        <div id="stLines"></div>
+        <div id="stFc"></div>
+        <p class="sub" data-i18n="fc.note" style="margin-top:6px"></p>
+      </div>
+      <div class="row"><button class="btn" id="stClose" data-i18n="close">Fermer</button></div>
+    </div>
 
     <div id="turn" class="card" role="status" hidden>
       <div class="arrow" id="turnIcon" aria-hidden="true"></div>
@@ -149,6 +208,7 @@ dialog p{color:var(--soft);margin:0 0 10px}
       <div class="row">
         <button class="btn pri" id="go" disabled data-i18n="go">Démarrer</button>
         <button class="btn" id="demo" disabled data-i18n="demo">Démo (sans rouler)</button>
+        <button class="btn" id="streetsBtn" data-i18n="streets">Trafic d'une rue</button>
         <button class="icon" id="lite" aria-label="Mode léger 2D" aria-pressed="false" style="font-weight:800;font-size:13px">2D</button>
       </div>
     </div>

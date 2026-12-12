@@ -9,10 +9,12 @@ import type { Box, Store } from './store.ts';
 import { DemoTraffic, serveRoute, streetStates, toGeoJSON, type Mode } from './traffic.ts';
 import { TripBuffer } from './trips.ts';
 import { heightAt, type HeightGrid } from './heights.ts';
+import { INCIDENT_KINDS, Incidents, type IncidentKind } from './incidents.ts';
+import { streetReport, type Geocoder } from './streets.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; publicConfig?: { maptilerKey?: string; googleKey?: string } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; publicConfig?: { maptilerKey?: string; googleKey?: string } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -33,10 +35,12 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {} }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
+  const incidents = new Incidents(store.db);
+  const reportsBy = new Map<string, number[]>();   // per address: times of recent reports, to stop floods
   if (webRoot) void app.register(fastifyStatic, { root: webRoot });
 
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
@@ -91,6 +95,43 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
     const routes = res.routes.map(r => serveRoute(store, r, now(), demo, mode, footRouted)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
     return { routes, mode, footRouted };
+  });
+
+  // ───────── Street reports from drivers ─────────
+  app.get<{ Querystring: { bbox?: string } }>('/api/incidents', async (req, reply) => {
+    const box = parseBox(req.query.bbox); if (!box) return reply.code(400).send({ error: 'bbox=w,s,e,n' });
+    return { incidents: incidents.inBox(box, now()) };
+  });
+  app.post<{ Body: { kind?: string; lat?: number; lng?: number } }>('/api/incidents', async (req, reply) => {
+    const { kind, lat, lng } = req.body ?? {};
+    if (!INCIDENT_KINDS.includes(kind as IncidentKind) || !Number.isFinite(lat) || !Number.isFinite(lng) || !inKinshasa({ lat: lat!, lng: lng! }))
+      return reply.code(400).send({ error: 'kind and a lat/lng in Kinshasa' });
+    const t = now(), recent = (reportsBy.get(req.ip) ?? []).filter(x => t - x < 10 * 60_000);
+    if (recent.length >= 6) return reply.code(429).send({ error: 'too many reports, try again later' });
+    reportsBy.set(req.ip, [...recent, t]);
+    return { incident: incidents.add(kind as IncidentKind, lat!, lng!, t) };
+  });
+  app.post<{ Params: { id: string }; Body: { still?: boolean } }>('/api/incidents/:id/vote', async (req, reply) => {
+    const r = incidents.vote(req.params.id, req.body?.still !== false, now());
+    return r ? { incident: r } : reply.code(200).send({ incident: null });
+  });
+
+  // ───────── Street search and traffic report ─────────
+  app.get<{ Querystring: { q?: string } }>('/api/streets', async (req, reply) => {
+    const q = (req.query.q ?? '').trim();
+    if (q.length < 3) return reply.code(400).send({ error: 'q: at least 3 letters' });
+    if (!geocoder) return reply.code(503).send({ error: 'street search not configured (GEOCODER_URL)' });
+    try { return { streets: await geocoder.search(q) }; }
+    catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
+  });
+  app.post<{ Body: { name?: string; cls?: string; geometry?: GeoJSON.LineString | GeoJSON.MultiLineString } }>('/api/street-report', async (req, reply) => {
+    const g = req.body?.geometry;
+    if (!g || (g.type !== 'LineString' && g.type !== 'MultiLineString')) return reply.code(400).send({ error: 'geometry' });
+    const pts = (g.type === 'LineString' ? g.coordinates : g.coordinates.flat()) as [number, number][];
+    if (!pts.length || pts.length > 5000) return reply.code(400).send({ error: 'geometry' });
+    const box = { w: Math.min(...pts.map(p => p[0])) - 0.001, e: Math.max(...pts.map(p => p[0])) + 0.001, s: Math.min(...pts.map(p => p[1])) - 0.001, n: Math.max(...pts.map(p => p[1])) + 0.001 };
+    const t = now();
+    return { report: streetReport({ name: String(req.body?.name ?? ''), cls: String(req.body?.cls ?? ''), geometry: g }, streetStates(store, box, t, demo), incidents.inBox(box, t), demoTraffic, new Date(t)) };
   });
 
   app.get('/api/landmarks', async () => ({ places: PLACES.map(({ id, name, lat, lng }) => ({ id, name, lat, lng })) }));

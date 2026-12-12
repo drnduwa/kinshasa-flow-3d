@@ -76,3 +76,10 @@ Le serveur public OSRM est gratuit pour des essais, mais ne doit pas servir à l
 
 Cloud Run (si un jour la facturation Google est rouverte) : allocation gratuite de 2 millions de requêtes par mois.
 Pour le supprimer : `gcloud run services delete kinshasa-flow-3d-test --region us-central1`
+
+## Street reports, street search and the forecast (batch of 12 December)
+
+- **Report button** (Lakisa / Signaler): accident, police, roadworks, big pothole, flood, other. Two taps. While the car moves faster than 10 km/h it asks you to stop or to confirm you are a passenger. A report pins to your position while navigating, otherwise to the centre of the map. Reports expire on their own (accident 2 h, police 90 min, flood 6 h, roadworks 7 days, pothole 30 days) and others can tap "Still there" or "Gone". Only the kind, the place and the time are stored.
+- **Street traffic** (Trafic ya balabala / Trafic d'une rue) on the start card: type an avenue's name and press Search. It needs the env var `GEOCODER_URL=https://nominatim.openstreetmap.org` on Render; without it the sheet says search is not switched on. Nominatim is free for light use only (one search a second, no search-as-you-type), which is how the app uses it.
+- **Forecast** (Sikoyo / +10 min / +1 h, top left): an estimate from Kinshasa's usual rush hours by day of the week, the street's state now and open reports. It is not learned from drivers yet. Accuracy improves once trips are shared: the server then keeps, per street and per 15-minute slot of the week, the usual speed, and the forecast starts from that instead of the city-wide curve. That needs a few weeks of trips on a street before its forecast is worth trusting.
+- **Inside view** (Na kati / Dedans): the camera sits at the driver's eyes (car 1.25 m, moto 1.45 m, walking 1.65 m), with no vehicle drawn. Tap again for the view from above.
