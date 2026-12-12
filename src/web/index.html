@@ -94,6 +94,14 @@ dialog p{color:var(--soft);margin:0 0 10px}
 #tools .icon{width:52px;height:40px;font-size:12px;font-weight:800;background:rgba(18,34,51,.92)}
 #tools .icon[aria-pressed=true]{background:var(--yel);color:#111}
 #gcredits{position:absolute;left:10px;bottom:4px;max-width:70%;font-size:10px;color:#111;background:rgba(255,255,255,.8);padding:1px 6px;border-radius:6px;z-index:2}
+#choices{position:absolute;left:10px;right:10px;bottom:10px;padding:12px;display:grid;gap:8px;max-height:60%;overflow:auto}
+#choices label{color:var(--soft);font-size:13px}
+#legend{display:flex!important;flex-direction:column;left:10px;top:42%;padding:6px 8px;font-size:11px;gap:4px;z-index:1}
+.langs,.modes{display:flex;gap:4px}
+.langs{margin-left:auto}
+.langs button,.modes button{min-height:34px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-weight:700;font-size:12px}
+.modes button{flex:1;min-height:40px;font-size:13px}
+.langs button[aria-pressed=true],.modes button[aria-pressed=true]{background:var(--yel);color:#111;border-color:var(--yel)}
 #err{position:absolute;left:10px;right:10px;top:10px;padding:10px 12px;display:none;border-color:var(--o)}
 </style>
 </head>
@@ -101,14 +109,15 @@ dialog p{color:var(--soft);margin:0 0 10px}
 <div id="app">
   <header>
     <div class="brand">Kinshasa <b>Flow</b></div>
-    <span class="mock" id="dataNote" title="Couleurs des rues">Trafic : mesuré et habituel</span>
+    <span class="mock" id="dataNote" data-i18n="live.badge">Trafic : mesuré et habituel</span>
+    <div class="langs" role="group" aria-label="Langue / Monoko"><button data-lang="ln" aria-pressed="true">LN</button><button data-lang="fr" aria-pressed="false">FR</button></div>
   </header>
   <div id="stage">
     <div id="map" aria-label="Carte de Kinshasa"></div>
     <div id="err" class="card" role="alert"></div>
     <div id="tools" aria-label="Affichage de la carte">
       <button class="icon" id="night" aria-pressed="false" aria-label="Jour ou nuit (A = automatique)">Jour·A</button>
-      <button class="icon" id="cars" aria-pressed="true" aria-label="Voitures sur les rues">Autos</button>
+      <button class="icon" id="cars" aria-pressed="false" aria-label="Voitures sur les rues" data-i18n="cars">Autos</button>
       <button class="icon" id="sat" aria-pressed="false" aria-label="Sol en photo satellite" hidden>Sat.</button>
       <button class="icon" id="g3d" aria-pressed="false" aria-label="Ville en 3D photo-réelle Google" hidden>Google 3D</button>
     </div>
@@ -123,20 +132,36 @@ dialog p{color:var(--soft);margin:0 0 10px}
       <h2 id="alertTitle"></h2>
       <p id="alertText"></p>
       <div class="row">
-        <button class="btn pri" id="takeAlt" hidden>Itinéraire bis</button>
-        <button class="btn" id="dismiss">OK</button>
+        <button class="btn pri" id="takeAlt" hidden data-i18n="bis.short">Itinéraire bis</button>
+        <button class="btn" id="dismiss" data-i18n="ok">OK</button>
       </div>
     </div>
 
     <div id="start" class="card">
-      <label for="dest">Où allez-vous ?</label>
-      <input id="dest" class="field" type="search" placeholder="Ex. Échangeur de Limete, aéroport…" autocomplete="off" style="margin:0">
+      <label for="dest" data-i18n="where">Où allez-vous ?</label>
+      <div class="modes" role="group" aria-label="Mode">
+        <button data-mode="car" data-i18n="mode.car">Voiture</button><button data-mode="moto" data-i18n="mode.moto">Moto</button><button data-mode="foot" data-i18n="mode.foot">À pied</button>
+      </div>
+      <input id="dest" class="field" type="search" data-i18n-ph="where.ph" placeholder="Ex. Échangeur de Limete, aéroport…" autocomplete="off" style="margin:0">
       <ul id="results"></ul>
       <div class="row">
-        <button class="btn pri" id="go" disabled>Démarrer</button>
-        <button class="btn" id="demo" disabled>Démo (sans rouler)</button>
+        <button class="btn pri" id="go" disabled data-i18n="go">Démarrer</button>
+        <button class="btn" id="demo" disabled data-i18n="demo">Démo (sans rouler)</button>
         <button class="icon" id="lite" aria-label="Mode léger 2D" aria-pressed="false" style="font-weight:800;font-size:13px">2D</button>
       </div>
+    </div>
+
+    <div id="choices" class="card" hidden>
+      <label data-i18n="choose">Choisissez votre itinéraire</label>
+      <ul id="choiceList" class="list"></ul>
+      <div class="row"><button class="btn" id="choiceCancel" data-i18n="cancel">Annuler</button></div>
+    </div>
+
+    <div id="legend" class="card" aria-label="Légende du trafic">
+      <span class="lg"><i class="sw" style="background:#22c55e"></i><span data-i18n="fluide">Fluide</span></span>
+      <span class="lg"><i class="sw" style="background:#f59e0b"></i><span data-i18n="modere">Modéré</span></span>
+      <span class="lg"><i class="sw" style="background:#ef4444"></i><span data-i18n="bouchon">Bouchon</span></span>
+      <span class="lg"><i class="sw" style="background:#b91c1c"></i><span data-i18n="bloque">Bloqué</span></span>
     </div>
 
     <div id="hud" class="card" hidden>
@@ -153,7 +178,7 @@ dialog p{color:var(--soft);margin:0 0 10px}
 </div>
 
 <dialog id="consent">
-  <h2>Aidez Kinshasa à rouler mieux</h2>
+  <h2 data-i18n="consent.title">Aidez Kinshasa à rouler mieux</h2>
   <p>Pendant que vous naviguez, l'application peut envoyer votre vitesse et votre position pour calculer le trafic de chaque rue.</p>
   <p>Ce qui est fait pour vous protéger : rien n'est envoyé en dehors de la navigation ; les 300 premiers et derniers mètres de chaque trajet sont effacés ; aucun nom ni numéro n'est lié aux trajets ; seules des vitesses moyennes par rue sont gardées. Vous pouvez arrêter à tout moment.</p>
   <div class="choice" role="radiogroup" aria-label="Je conduis">
@@ -161,8 +186,8 @@ dialog p{color:var(--soft);margin:0 0 10px}
     <label><input type="radio" name="veh" value="moto"> Une moto</label>
   </div>
   <div class="row">
-    <button class="btn pri" id="agree">J'accepte de partager</button>
-    <button class="btn" id="refuse">Naviguer sans partager</button>
+    <button class="btn pri" id="agree" data-i18n="consent.agree">J'accepte de partager</button>
+    <button class="btn" id="refuse" data-i18n="consent.refuse">Naviguer sans partager</button>
   </div>
 </dialog>
 <script type="module" src="./main.ts"></script>

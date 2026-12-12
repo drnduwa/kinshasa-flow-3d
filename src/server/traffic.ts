@@ -98,7 +98,16 @@ function boxOf(coords: Array<[number, number]>, pad = 0.002): Box {
 }
 
 /** Cost an OSRM route with known street speeds, and list the stretches whose traffic is known. */
-export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: DemoTraffic): ServedRoute {
+export type Mode = 'car' | 'moto' | 'foot';
+/** Motos in Kinshasa slip through slow traffic: the slowest speed (km/h) we assume for them on each level. */
+const MOTO_MIN_KMH: Record<Level, number> = { fluide: 0, modere: 25, bouchon: 18, bloque: 10 };
+const WALK_MS = 1.3;
+
+/**
+ * Time and traffic along one OSRM route for a car, a moto or someone walking.
+ * Walking time ignores traffic (the route comes from a foot router when one is set); the colours stay for information.
+ */
+export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: DemoTraffic, mode: Mode = 'car', footRouted = false): ServedRoute {
   const box = boxOf(r.geometry.coordinates);
   const known = new Map<string, { speed: number; level: Level; source: Source }>();
   for (const s of streetStates(store, box, nowMs)) known.set(s.seg, { speed: s.speedKmh, level: s.level, source: s.source });
@@ -111,10 +120,12 @@ export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: 
   const spans: RouteSpan[] = [];
   for (const leg of r.legs) {
     const a = leg.annotation;
-    if (!a) { trafficS += leg.duration; along += leg.distance; continue; }
+    if (!a) { trafficS += mode === 'foot' && !footRouted ? leg.distance / WALK_MS : leg.duration; along += leg.distance; continue; }
     for (let k = 0; k < a.distance.length; k++) {
       const d = a.distance[k], k1 = known.get(`${a.nodes[k]}-${a.nodes[k + 1]}`);
-      trafficS += k1 && k1.speed > 0 ? d / (k1.speed / 3.6) : a.duration[k];
+      if (mode === 'foot') trafficS += footRouted ? a.duration[k] : d / WALK_MS;
+      else if (mode === 'moto') trafficS += k1 && k1.speed > 0 ? d / (Math.max(k1.speed, MOTO_MIN_KMH[k1.level]) / 3.6) : a.duration[k] * 0.9;
+      else trafficS += k1 && k1.speed > 0 ? d / (k1.speed / 3.6) : a.duration[k];
       if (k1) {
         const lastSpan = spans.at(-1);
         if (lastSpan && lastSpan.level === k1.level && lastSpan.source === k1.source && Math.abs(lastSpan.toM - along) < 1) lastSpan.toM = along + d;
@@ -128,7 +139,7 @@ export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: 
   })));
   return {
     distanceM: Math.round(r.distance),
-    durationS: Math.round(r.duration),
+    durationS: Math.round(mode === 'foot' && !footRouted ? r.distance / WALK_MS : r.duration),
     trafficDurationS: Math.round(trafficS),
     coords: r.geometry.coordinates,
     steps,

@@ -34,8 +34,9 @@ export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: 
 }
 
 // ───────── Buildings at real heights ─────────
-const DAY_FACADES = ['#ece3d3', '#dccbad', '#cf9d7a', '#bfcdd1', '#e8d6b8', '#f4f1ea', '#cdb48e', '#a9c0ab', '#e2c7a1', '#d7d0c4'];
-const NIGHT_FACADES = ['#3a3f52', '#454a5e', '#4b4252', '#39485a', '#4a4a4a', '#555064', '#3f4a4a', '#4d4536'];
+// Kinshasa's usual walls: rendered cement, cream and ochre paint, a few pastel and white buildings.
+const DAY_FACADES = ['#e6ded0', '#dcd2bf', '#d8c3a0', '#cdb08a', '#efe9de', '#d9cdb8', '#c9b79c', '#e3d3b6', '#bfc7c4', '#d4c8b0'];
+const NIGHT_FACADES = ['#3b3f4a', '#42454f', '#47443f', '#3d4148', '#4a4842', '#3f3d45', '#44464a', '#4b463d', '#3a4045', '#45423d'];
 
 export interface BuildingsHandle { refresh(force?: boolean): void; setNight(n: boolean): void; setVisible(v: boolean): void; hasHeights: boolean }
 
@@ -55,7 +56,7 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
       const before = map.getLayer('route') ? 'route' : undefined;
       map.addLayer({ id: 'kf-buildings', type: 'fill-extrusion', source: 'kf-buildings', minzoom: 14,
         paint: { 'fill-extrusion-color': facadeExpr(), 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0,
-          'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true } }, before);
+          'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true } }, before);
     }
   }
 
@@ -96,7 +97,7 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
         const hash = Math.abs(Math.round(i.centre[0] * 1e5) * 31 + Math.round(i.centre[1] * 1e5) * 17);
         const known = cache.get(i.key) ?? 0;
         // Google's measured height first, then OpenStreetMap's, then a typical one or two storeys.
-        const h = known >= 2.5 ? known : i.osmH > 3 && i.osmH !== 5 ? i.osmH : 3.2 + (hash % 4) * 1.1;
+        const h = Math.min(80, known >= 2.5 ? known : i.osmH > 3 && i.osmH !== 5 ? i.osmH : 3 + (hash % 3) * 0.6);
         return { type: 'Feature', properties: { h: Math.round(h * 10) / 10, c: hash % 10 }, geometry: i.poly };
       });
       ensureLayer();

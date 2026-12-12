@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import * as maplibregl from 'maplibre-gl';
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl';
-import { heroCar, shadowMesh, trafficParts } from './car-model.ts';
+import { heroCar, motoModel, shadowMesh, trafficParts, walkerModel } from './car-model.ts';
 
 export interface TrafficCar { lng: number; lat: number; heading: number; color: number }
 export interface CarLayer extends CustomLayerInterface {
   setPose(lng: number, lat: number, headingDeg: number): void;
   setTraffic(cars: TrafficCar[]): void;
   setDaylight(sunAzimuthDeg: number, sunElevationDeg: number, night: boolean): void;
+  setVehicle(kind: 'car' | 'moto' | 'foot'): void;
 }
 
 const MAX_TRAFFIC = 160;
@@ -17,8 +18,12 @@ const MAX_TRAFFIC = 160;
 export function carLayer(scale = 1.8): CarLayer {
   let map: MLMap | undefined, renderer: THREE.WebGLRenderer | undefined;
   const camera = new THREE.Camera(), scene = new THREE.Scene();
-  const hero = heroCar(), heroShadow = shadowMesh();
-  const heroRoot = new THREE.Group(); heroRoot.add(hero, heroShadow); scene.add(heroRoot);
+  const models = { car: heroCar(), moto: motoModel(), foot: walkerModel() };
+  const shadows3 = { car: shadowMesh(), moto: shadowMesh(2.2, 0.9), foot: shadowMesh(0.8, 0.8) };
+  // Yellow ring marks "you" among the other cars.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 2.9, 40), new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06;
+  const heroRoot = new THREE.Group(); heroRoot.add(models.car, shadows3.car, ring); scene.add(heroRoot);
 
   const parts = trafficParts();
   const bodyMat = new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 });
@@ -52,6 +57,9 @@ export function carLayer(scale = 1.8): CarLayer {
   return {
     id: 'kf-car', type: 'custom', renderingMode: '3d',
     setPose(lng, lat, heading) { pose = { lng, lat, heading }; map?.triggerRepaint(); },
+    setVehicle(kind) {
+      heroRoot.clear(); heroRoot.add(models[kind], shadows3[kind], ring); map?.triggerRepaint();
+    },
     setTraffic(cars) { traffic = cars.slice(0, MAX_TRAFFIC); map?.triggerRepaint(); },
     setDaylight(az, elev, night) {
       const a = (az * Math.PI) / 180, e = (Math.max(5, elev) * Math.PI) / 180;

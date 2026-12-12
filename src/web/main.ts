@@ -8,10 +8,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 runs its tile worker from a separate file; bundle it so the built site serves it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { carLayer } from './car-layer.ts';
-import { trafficSim } from './traffic-sim.ts';
+import { CAR_SCALE, demoColouredClasses, demoLevelExpression, trafficSim } from './traffic-sim.ts';
 import { applySkyAndLight, DAY_STYLE, NIGHT_STYLE, realBuildings, setGoogle3D, setSatellite, sunPosition, type BuildingsHandle } from './realism.ts';
 import { followOnly, getConsent, setConsent, startSharing, type Vehicle } from './gps.ts';
 import { LEVELS, type Level, type ServedRoute } from '../shared/traffic.ts';
+import { applyStatic, fr, setLang, t, type Lang } from './i18n.ts';
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 const API = env.VITE_API ?? '/api';
@@ -19,6 +20,12 @@ const STYLE = env.VITE_MAP_STYLE ?? DAY_STYLE;
 const NIGHT = env.VITE_MAP_STYLE_NIGHT ?? NIGHT_STYLE;
 const DEMO_FACTOR = 5;
 const LEVEL_KMH: Record<Level, number> = { fluide: 40, modere: 22, bouchon: 9, bloque: 3 };
+// Demo speeds by mode: motos slip through slow traffic; walking ignores it.
+const MODE_KMH: Record<Mode, Record<Level, number>> = {
+  car: LEVEL_KMH, moto: { fluide: 42, modere: 28, bouchon: 18, bloque: 10 }, foot: { fluide: 5, modere: 5, bouchon: 5, bloque: 5 },
+};
+type Mode = 'car' | 'moto' | 'foot';
+let mode: Mode = (localStorage.getItem('kf-mode') as Mode | null) ?? 'car';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -31,7 +38,10 @@ const map: MLMap = new maplibregl.Map({
   container: 'map', style: STYLE, center: [15.31, -4.33], zoom: 12, maxPitch: 75,
   maxBounds: [[14.9, -4.85], [16.0, -3.9]], attributionControl: { compact: true, customAttribution: ['Itinéraires © OSRM', 'Hauteurs des bâtiments © Google Open Buildings (CC BY 4.0)'] },
 });
-const car = carLayer(2.2);
+const car = carLayer(CAR_SCALE);
+if (location.search.includes('debug')) (window as unknown as { kfMap: MLMap }).kfMap = map;
+// Keep the credits folded so they don't cover the speed panel.
+map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
 
 function showError(text: string) {
   const e = $('#err'); e.textContent = text; e.style.display = 'block';
@@ -39,6 +49,12 @@ function showError(text: string) {
 }
 
 let routeData: GeoJSON.Feature | GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let altData: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let landmarkData: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+fetch(`${API}/landmarks`).then(r => r.json()).then(({ places }: { places: Place[] }) => {
+  landmarkData = { type: 'FeatureCollection', features: places.map(p => ({ type: 'Feature', properties: { name: p.name }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })) };
+  (map.getSource('landmarks') as GeoJSONSource | undefined)?.setData(landmarkData);
+}).catch(() => {});
 let buildings: BuildingsHandle | null = null;
 let night = false, nightMode: 'auto' | 'day' | 'night' = 'auto';
 const KIN: [number, number] = [15.31, -4.33];
@@ -49,15 +65,30 @@ function addOwnLayers() {
   map.addSource('traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const color: maplibregl.ExpressionSpecification = ['match', ['get', 'level'],
     'fluide', LEVELS.fluide.color, 'modere', LEVELS.modere.color, 'bouchon', LEVELS.bouchon.color, LEVELS.bloque.color];
-  const width: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 11, 2, 15, 6, 18, 14];
+  const width: maplibregl.ExpressionSpecification = ['interpolate', ['exponential', 2], ['zoom'], 11, 2.5, 15, 7, 18, 30, 20, 100];
   map.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'live'],
     layout: { 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': width } });
   map.addLayer({ id: 'traffic-usual', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'usual'],
     layout: { 'line-cap': 'butt' }, paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.7, 'line-dasharray': [1.2, 1] } });
   map.addSource('route', { type: 'geojson', data: routeData });
+  map.addSource('alts', { type: 'geojson', data: altData });
+  map.addLayer({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#94a3b8', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 18, 12], 'line-opacity': 0.8, 'line-dasharray': [1.5, 1] } }, 'traffic-live');
+  map.addLayer({ id: 'alts-label', type: 'symbol', source: 'alts',
+    layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-allow-overlap': true },
+    paint: { 'text-color': '#0b1622', 'text-halo-color': '#facc15', 'text-halo-width': 3 } });
   map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#38bdf8', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3, 18, 10], 'line-opacity': 0.55 } }, 'traffic-live');
+  // Kinshasa's well-known junctions and places, so the city is recognisable at a glance.
+  map.addSource('landmarks', { type: 'geojson', data: landmarkData });
+  map.addLayer({ id: 'landmarks', type: 'symbol', source: 'landmarks', minzoom: 11,
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 12, 16, 16],
+      'text-offset': [0, -1.2], 'text-anchor': 'bottom', 'icon-allow-overlap': true },
+    paint: { 'text-color': '#111827', 'text-halo-color': '#facc15', 'text-halo-width': 2.5 } });
+  map.addLayer({ id: 'landmarks-dot', type: 'circle', source: 'landmarks', minzoom: 11,
+    paint: { 'circle-radius': 6, 'circle-color': '#facc15', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2, 'circle-pitch-alignment': 'map' } });
   if (!map.getLayer(car.id)) map.addLayer(car);
+  addStreetLayers();
   applyLook();
   buildings?.setNight(night);
   void buildings?.refresh(true);
@@ -66,6 +97,22 @@ function addOwnLayers() {
   refreshTraffic();
 }
 map.on('style.load', addOwnLayers);
+
+/**
+ * Every main street coloured by its traffic level, wide enough to read in the tilted 3D view.
+ * With DEMO_TRAFFIC the levels are samples (badge "Trafic de démonstration"); measured traffic draws on top.
+ */
+function addStreetLayers() {
+  if (!demoTraffic || map.getLayer('kf-streets') || !map.getSource('openmaptiles')) return;
+  const colours = { fluide: LEVELS.fluide.color, modere: LEVELS.modere.color, bouchon: LEVELS.bouchon.color, bloque: LEVELS.bloque.color };
+  const filter: maplibregl.FilterSpecification = ['all', ['match', ['get', 'class'], demoColouredClasses, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
+  const w = (k: number): maplibregl.ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'], 11, 1.2 * k, 14, 3.5 * k, 17, 16 * k, 20, 110 * k];
+  const before = map.getLayer('route') ? 'route' : undefined;
+  map.addLayer({ id: 'kf-streets-casing', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter,
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b1622', 'line-opacity': 0.35, 'line-width': w(1.25) } }, before);
+  map.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter,
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': demoLevelExpression(colours), 'line-opacity': 0.92, 'line-width': w(1) } }, before);
+}
 
 /** Sky, sun light on buildings and the cars' lights follow the real sun over Kinshasa. */
 function applyLook() {
@@ -79,7 +126,7 @@ function wantNight() {
 function updateNight() {
   const n = wantNight();
   $('#night').setAttribute('aria-pressed', String(n));
-  $('#night').textContent = nightMode === 'auto' ? (n ? 'Nuit·A' : 'Jour·A') : n ? 'Nuit' : 'Jour';
+  $('#night').textContent = (n ? t('night') : t('day')) + (nightMode === 'auto' ? '·A' : '');
   if (n === night) { if (map.isStyleLoaded()) applyLook(); return; }
   night = n;
   map.setStyle(night ? NIGHT : STYLE, { diff: false });       // our layers come back through addOwnLayers
@@ -90,8 +137,9 @@ queueMicrotask(updateNight);
 // ───────── Moving cars, real buildings, optional satellite and Google 3D ─────────
 interface Cfg { maptilerKey: string | null; googleKey: string | null; heights: boolean }
 let cfg: Cfg = { maptilerKey: null, googleKey: null, heights: false };
-let sat = false, google = false, carsOn = true;
-const sim = trafficSim(map, cars => car.setTraffic(cars));
+let sat = false, google = false, carsOn = false;
+let heroPose: { lng: number; lat: number; heading: number; color: number } | null = null;
+const sim = trafficSim(map, cars => car.setTraffic(cars), { demo: () => demoTraffic, hero: () => heroPose });
 
 fetch(`${API}/config`).then(r => r.json()).then((c: Cfg) => {
   cfg = c;
@@ -123,11 +171,14 @@ $('#g3d').onclick = async () => {
     void setGoogle3D(map, cfg.googleKey!, false, $('#gcredits'), () => {});
   };
   try { await setGoogle3D(map, cfg.googleKey, google, $('#gcredits'), fail); }
-  catch (e) { showError(`Ville 3D Google indisponible : ${(e as Error).message}`); google = false; $('#g3d').setAttribute('aria-pressed', 'false'); buildings?.setVisible(true); }
+  catch (e) { showError(`Google 3D : ${(e as Error).message}`); google = false; $('#g3d').setAttribute('aria-pressed', 'false'); buildings?.setVisible(true); }
 };
 
+let demoTraffic = false;
 fetch(`${API}/health`).then(r => r.json()).then(h => {
-  if (h.demoTraffic) { $('#dataNote').textContent = 'Trafic de démonstration'; $('#dataNote').title = "Couleurs d'exemple pour tester, pas des mesures"; }
+  demoTraffic = !!h.demoTraffic;
+  if (map.getSource('traffic')) addStreetLayers();   // our layers are already on the map
+  if (h.demoTraffic) { $('#dataNote').dataset.i18n = 'demo.badge'; $('#dataNote').title = t('demo.badge.title'); applyStatic(); }
 }).catch(() => {});
 
 // ───────── Street traffic ─────────
@@ -157,14 +208,14 @@ async function search(q: string) {
       b.onclick = () => { dest = p; ($('#dest') as HTMLInputElement).value = p.name; results.replaceChildren(); ($('#go') as HTMLButtonElement).disabled = false; ($('#demo') as HTMLButtonElement).disabled = false; };
       li.append(b); return li;
     }));
-  } catch { showError("Recherche impossible : pas de connexion au serveur."); }
+  } catch { showError(t('err.search')); }
 }
 $('#dest').addEventListener('input', e => search((e.target as HTMLInputElement).value));
 $('#dest').addEventListener('focus', e => search((e.target as HTMLInputElement).value));
 
 // ───────── Routes ─────────
 async function fetchRoutes(from: LngLat, to: LngLat): Promise<ServedRoute[]> {
-  const res = await fetch(`${API}/route?from=${from[1]},${from[0]}&to=${to[1]},${to[0]}`);
+  const res = await fetch(`${API}/route?from=${from[1]},${from[0]}&to=${to[1]},${to[0]}&mode=${mode}`);
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
   return (await res.json()).routes as ServedRoute[];
 }
@@ -219,21 +270,63 @@ function project(n: Nav, p: LngLat) {
 }
 const spanAt = (n: Nav, s: number) => n.route.spans.find(sp => s >= sp.fromM && s < sp.toM);
 
+/** Main street of a route (the step with the longest distance), to name it in the choice. */
+function viaName(r: ServedRoute) {
+  const st = [...r.steps].filter(x => x.name).sort((a, b) => b.distance - a.distance)[0];
+  return st ? t('via', { name: st.name }) : t('route');
+}
+function drawAlternatives(routes: ServedRoute[], chosen: ServedRoute | null) {
+  const best = Math.min(...routes.map(r => r.trafficDurationS));
+  altData = { type: 'FeatureCollection', features: routes.filter(r => r !== chosen).map(r => ({
+    type: 'Feature', properties: { label: `${Math.round(r.trafficDurationS / 60)} min${r.trafficDurationS - best >= 60 ? ` (+${Math.round((r.trafficDurationS - best) / 60)})` : ''}` },
+    geometry: { type: 'LineString', coordinates: r.coords } })) };
+  (map.getSource('alts') as GeoJSONSource | undefined)?.setData(altData);
+}
+
+/** Routes side by side, fastest first, with their time in traffic and the jams on each; resolves with the pick. */
+function chooseRoute(routes: ServedRoute[]): Promise<ServedRoute | null> {
+  const box = routes.flatMap(r => r.coords);
+  map.fitBounds([[Math.min(...box.map(c => c[0])), Math.min(...box.map(c => c[1]))], [Math.max(...box.map(c => c[0])), Math.max(...box.map(c => c[1]))]],
+    { padding: { top: 60, bottom: 260, left: 30, right: 70 }, pitch: 0, bearing: 0, duration: 600 });
+  const best = routes[0].trafficDurationS;
+  return new Promise(resolve => {
+    const done = (r: ServedRoute | null) => { $('#choices').hidden = true; $('#start').hidden = !r ? false : true; resolve(r); };
+    const preview = (r: ServedRoute) => { drawRoute(r); drawAlternatives(routes, r); };
+    $('#choiceList').replaceChildren(...routes.map((r, i) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const jams = r.spans.filter(sp => sp.level === 'bouchon' || sp.level === 'bloque').length;
+      const extra = Math.round((r.trafficDurationS - best) / 60);
+      b.className = 'item';
+      b.innerHTML = `<span><strong>${Math.round(r.trafficDurationS / 60)} min · ${(r.distanceM / 1000).toFixed(1).replace('.', ',')} km</strong>`
+        + `<span class="meta">${viaName(r)}${mode === 'foot' ? '' : jams ? ` · ${t('jams', { n: jams })}` : ` · ${t('no.jam')}`}</span></span>`
+        + `<span class="pill" style="background:${i === 0 ? 'var(--g)' : 'var(--o)'}">${i === 0 ? t('fastest') : extra < 1 ? t('same.time') : `+${extra} min`}</span>`;
+      b.onmouseenter = b.onfocus = () => preview(r);
+      b.onclick = () => done(r);
+      li.append(b); return li;
+    }));
+    ($('#choiceCancel') as HTMLButtonElement).onclick = () => { drawAlternatives([], null); done(null); };
+    $('#start').hidden = true; $('#choices').hidden = false;
+    preview(routes[0]);
+  });
+}
+
 function drawRoute(route: ServedRoute) {
   routeData = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.coords } };
   (map.getSource('route') as GeoJSONSource | undefined)?.setData(routeData);
 }
 
 // ───────── Instructions ─────────
-const DIR: Record<string, string> = { left: 'à gauche', right: 'à droite', 'slight left': 'légèrement à gauche', 'slight right': 'légèrement à droite', 'sharp left': 'franchement à gauche', 'sharp right': 'franchement à droite', straight: 'tout droit', uturn: 'demi-tour' };
-function instruction(st: ServedRoute['steps'][number]) {
-  const on = st.name ? ` sur ${st.name}` : '', dir = st.modifier ? DIR[st.modifier] ?? '' : '';
+const DIRS = ['left', 'right', 'slight left', 'slight right', 'sharp left', 'sharp right', 'uturn'] as const;
+/** Turn instruction in the screen language (tr = t) or in French for the voice (tr = fr). */
+function instruction(st: ServedRoute['steps'][number], tr: typeof t = t) {
+  const on = st.name ? tr('on', { name: st.name }) : '';
+  const dir = st.modifier && (DIRS as readonly string[]).includes(st.modifier) ? tr(st.modifier as typeof DIRS[number]) : '';
   switch (st.type) {
-    case 'arrive': return 'Arrivée';
-    case 'depart': return `Démarrez${on}`;
-    case 'roundabout': case 'rotary': return `Au rond-point, continuez${on}`;
-    case 'new name': case 'continue': return `Continuez${on}`;
-    default: return st.modifier === 'straight' ? `Continuez tout droit${on}` : `Tournez ${dir}${on}`;
+    case 'arrive': return tr('arrive');
+    case 'depart': return tr('depart', { on });
+    case 'roundabout': case 'rotary': return tr('roundabout', { on });
+    case 'new name': case 'continue': return tr('continue', { on });
+    default: return st.modifier === 'straight' || !dir ? tr('straight', { on }) : tr('turn', { dir, on });
   }
 }
 const ARROW: Record<string, string> = {
@@ -267,13 +360,14 @@ if (!document.createElement('canvas').getContext('webgl2') || ((navigator as unk
 // ───────── Alerts ahead (next 3 km) ─────────
 let altRoute: ServedRoute | null = null;
 async function checkAhead(n: Nav) {
+  if (mode === 'foot') return;
   const jam = n.route.spans.find(sp => (sp.level === 'bouchon' || sp.level === 'bloque') && sp.fromM > n.s && sp.fromM - n.s < 3000);
   if (!jam || n.announced.has(jam.fromM) || Date.now() - n.lastAlertAt < 60_000) return;
   n.announced.add(jam.fromM); n.lastAlertAt = Date.now();
   const k = n.stepStart.findLastIndex(x => x <= jam.fromM), road = n.route.steps[k]?.name || 'votre route';
   const extraMin = Math.round(((jam.toM - jam.fromM) / 1000) * 60 * (1 / LEVEL_KMH[jam.level] - 1 / LEVEL_KMH.modere));
-  $('#alertTitle').textContent = `${LEVELS[jam.level].label} dans ${fmtDist(jam.fromM - n.s)}`;
-  $('#alertText').textContent = `${road}${jam.source === 'usual' ? ' (habituel à cette heure)' : ''}${extraMin > 0 ? ` : environ +${extraMin} min` : ''}.`;
+  $('#alertTitle').textContent = t('jam.title', { level: t(jam.level), d: fmtDist(jam.fromM - n.s) });
+  $('#alertText').textContent = `${road}${jam.source === 'usual' ? t('usual') : ''}${extraMin > 0 ? t('extra', { min: extraMin }) : ''}.`;
   ($('#takeAlt') as HTMLButtonElement).hidden = true; altRoute = null;
   $('#alert').classList.add('show');
   say(`${LEVELS[jam.level].label} dans ${fmtDist(jam.fromM - n.s)} sur ${road}.`);
@@ -283,12 +377,12 @@ async function checkAhead(n: Nav) {
     const gain = Math.round((left - best.trafficDurationS) / 60);
     if (gain >= 5) {
       altRoute = best; const b = $('#takeAlt') as HTMLButtonElement;
-      b.hidden = false; b.textContent = `Itinéraire bis (−${gain} min)`;
+      b.hidden = false; b.textContent = t('bis', { min: gain });
       say(`Un itinéraire bis vous fait gagner ${gain} minutes.`);
     }
   } catch { /* no alternative right now */ }
 }
-$('#takeAlt').onclick = () => { if (nav && altRoute) useRoute(altRoute); $('#alert').classList.remove('show'); };
+$('#takeAlt').onclick = () => { if (nav && altRoute) { const old = nav.route; useRoute(altRoute); drawAlternatives([altRoute, old], altRoute); } $('#alert').classList.remove('show'); };
 $('#dismiss').onclick = () => $('#alert').classList.remove('show');
 
 function useRoute(route: ServedRoute) {
@@ -305,25 +399,33 @@ async function begin(demo: boolean) {
   if (demo) {
     from = dest.id === 'mandela-30juin' ? [15.358, -4.357] : [15.298, -4.312];
   } else {
-    if (!getConsent()) { await askConsent(); }
+    if (!getConsent() && mode !== 'foot') { await askConsent(); }
     try {
       const p = await new Promise<GeolocationPosition>((ok, ko) => navigator.geolocation.getCurrentPosition(ok, ko, { enableHighAccuracy: true, timeout: 15000 }));
       from = [p.coords.longitude, p.coords.latitude];
-    } catch { showError("Position introuvable. Autorisez la localisation, ou essayez la démo."); return; }
+    } catch { showError(t('err.gps')); return; }
   }
   let routes: ServedRoute[];
   try { routes = await fetchRoutes(from, [dest.lng, dest.lat]); }
-  catch (e) { showError(`Itinéraire impossible : ${(e as Error).message}`); return; }
-  const route = routes[0], p = prepare(route);
+  catch (e) { showError(t('err.route', { msg: (e as Error).message })); return; }
+  let route = routes[0];
+  if (routes.length > 1) {
+    const pick = await chooseRoute(routes);
+    if (!pick) return;
+    route = pick;
+  }
+  drawAlternatives(routes.length > 1 ? routes : [], route);
+  const p = prepare(route);
   nav = { route, cum: p.cum, stepStart: p.stepStart, s: 0, lastIdx: 1, speedKmh: 0, heading: bearing(route.coords[0], route.coords[1] ?? route.coords[0]), pos: from, demo, stopGps: null, announced: new Set(), lastAlertAt: 0, offRoute: 0 };
   drawRoute(route);
   if (!demo) {
     const c = getConsent();
     const onFix = (f: { lat: number; lng: number }, spd: number | null) => onGps([f.lng, f.lat], spd);
-    nav.stopGps = c?.share ? startSharing(API, c.vehicle, onFix) : followOnly(onFix);
+    // Walking speeds would read as jams, so only car and moto trips are shared, as the vehicle chosen on screen.
+    nav.stopGps = c?.share && mode !== 'foot' ? startSharing(API, mode as Vehicle, onFix) : followOnly(onFix);
   }
   $('#start').hidden = true; $('#hud').hidden = false; $('#turn').hidden = false;
-  $('#etaSub').textContent = `vers ${dest.name}${demo ? ' · démo' : ''}`;
+  $('#etaSub').textContent = t('to', { name: dest.name }) + (demo ? t('demo.tag') : '') + (mode === 'foot' ? ` · ${t('mode.foot')}` : mode === 'moto' ? ` · ${t('mode.moto')}` : '');
   say(`C'est parti vers ${dest.name}.`);
 }
 function end(arrived = false) {
@@ -331,10 +433,21 @@ function end(arrived = false) {
   $('#start').hidden = false; $('#hud').hidden = true; $('#turn').hidden = true; $('#alert').classList.remove('show');
   routeData = { type: 'FeatureCollection', features: [] };
   (map.getSource('route') as GeoJSONSource | undefined)?.setData(routeData);
+  drawAlternatives([], null);
   map.easeTo({ pitch: 0, bearing: 0, zoom: 12.5, duration: 800 });
   if (arrived) say('Vous êtes arrivé.');
 }
 $('#go').onclick = () => void begin(false);
+
+// ───────── Mode (car, moto, walking) and language ─────────
+function setMode(m: Mode) {
+  mode = m; localStorage.setItem('kf-mode', m); car.setVehicle(m);
+  for (const b of document.querySelectorAll<HTMLElement>('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+}
+for (const b of document.querySelectorAll<HTMLElement>('[data-mode]')) b.onclick = () => setMode(b.dataset.mode as Mode);
+for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.onclick = () => { setLang(b.dataset.lang as Lang); updateNight(); };
+setMode(mode);
+setLang((localStorage.getItem('kf-lang') as Lang | null) ?? 'ln');
 $('#demo').onclick = () => void begin(true);
 $('#stop').onclick = () => end();
 
@@ -374,7 +487,10 @@ function frame(now: number) {
   const n = nav;
   if (n) {
     if (n.demo) {
-      const sp = spanAt(n, n.s), target = sp ? LEVEL_KMH[sp.level] : 35;
+      const sp = spanAt(n, n.s);
+      let target = sp ? MODE_KMH[mode][sp.level] : mode === 'foot' ? 5 : 35;
+      // In the demo, the car waits behind the sample cars in its lane instead of driving through them.
+      if (mode === 'car' && heroPose && carsOn && sim.gapAhead(heroPose) < CAR_SCALE * 4.2 + 3) target = 0;
       n.speedKmh += (target - n.speedKmh) * Math.min(1, dt);
       n.s += (n.speedKmh / 3.6) * DEMO_FACTOR * dt;
     }
@@ -383,21 +499,25 @@ function frame(now: number) {
     if (n.demo) n.pos = at.pos;
     let dh = at.heading - n.heading; dh = ((dh + 540) % 360) - 180; n.heading = (n.heading + dh * Math.min(1, dt * 3) + 360) % 360;
     const pos = n.demo ? at.pos : n.pos;
-    car.setPose(pos[0], pos[1], n.heading);
+    // The driver's car keeps to the right-hand lane, like the other cars.
+    const side = rad(n.heading + 90), off = mode === 'foot' ? 5.5 : mode === 'moto' ? 0.2 : 2.25;   // the moto rides between the lanes
+    const lanePos: LngLat = [pos[0] + (off * Math.sin(side)) / (R * Math.cos(rad(pos[1]))) * (180 / Math.PI), pos[1] + (off * Math.cos(side)) / R * (180 / Math.PI)];
+    car.setPose(lanePos[0], lanePos[1], n.heading);
+    heroPose = { lng: lanePos[0], lat: lanePos[1], heading: n.heading, color: 0 };
     map.jumpTo({
-      center: pos, bearing: n.heading, pitch: lite ? 0 : 64,
-      zoom: lite ? 16 : 19.6 - Math.min(1, n.speedKmh / 60),
+      center: pos, bearing: n.heading, pitch: lite ? 0 : 58,
+      zoom: lite ? 16 : mode === 'foot' ? 19.4 : 18.7 - Math.min(0.8, n.speedKmh / 60),
       padding: { top: Math.round(map.getContainer().clientHeight * 0.35), bottom: 0, left: 0, right: 0 },
     });
     const k = n.stepStart.findIndex(x => x > n.s + 5), st = n.route.steps[k] ?? n.route.steps.at(-1);
     if (st) {
       const kind = st.type === 'arrive' ? 'arrive' : st.modifier?.includes('left') ? 'left' : st.modifier?.includes('right') ? 'right' : 'straight';
       $('#turnIcon').innerHTML = arrowSvg(kind);
-      $('#turnDist').textContent = `Dans ${fmtDist(Math.max(0, (k >= 0 ? n.stepStart[k] : total) - n.s))}`;
+      $('#turnDist').textContent = t('in', { d: fmtDist(Math.max(0, (k >= 0 ? n.stepStart[k] : total) - n.s)) });
       $('#turnText').textContent = instruction(st);
     }
     const leftS = n.route.trafficDurationS * Math.max(0, 1 - n.s / total);
-    $('#eta').textContent = `${Math.max(1, Math.round(leftS / 60))} min · arrivée ${fmtClock(new Date(Date.now() + leftS * 1000))}`;
+    $('#eta').textContent = t('eta', { min: Math.max(1, Math.round(leftS / 60)), clock: fmtClock(new Date(Date.now() + leftS * 1000)) });
     $('#spd').textContent = String(Math.round(n.speedKmh));
     if (now - lastAhead > 1000) { lastAhead = now; void checkAhead(n); }
     if (n.s >= total - 20) end(true);

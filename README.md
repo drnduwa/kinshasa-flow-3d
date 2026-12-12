@@ -63,3 +63,9 @@ Build it with `npx vite build --config vite.proto.config.js`.
 - Building heights: `data/kinshasa-heights.*` is a 9 m grid made by `infra/buildings/make_heights.py` from Google Open Buildings 2.5D Temporal, 2023 (CC BY 4.0). The API answers `POST /api/heights`.
 - Day and night follow the sun over Kinshasa (OpenFreeMap "liberty" and "dark" styles).
 - Optional, switched on by environment keys: `MAPTILER_KEY` (satellite ground) and `GOOGLE_MAPS_KEY` (Google Photorealistic 3D Tiles through deck.gl). `GET /api/config` tells the app which are set.
+
+## Modes and languages
+
+- `GET /api/route?mode=car|moto|foot`: moto times assume it slips through jams; walking uses `OSRM_FOOT_URL` when set (else the road route at 1.3 m/s).
+- On-screen text in Lingala (default) and French (`src/web/i18n.ts`); the Lingala is a draft to be reviewed by a fluent speaker. Voice announcements stay in French.
+- Sample cars (off by default) drive only streets with a known traffic level, per 50 m stretch, one lane per direction, one-way streets respected.

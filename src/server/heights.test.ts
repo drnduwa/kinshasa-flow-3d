@@ -7,9 +7,9 @@ import { Store } from './store.ts';
 const grid: HeightGrid = { west: 15, north: -4, step: 0.001, cols: 10, rows: 10, unitM: 0.5, cells: new Uint8Array(100) };
 grid.cells[5 * 10 + 5] = 40;   // 20 m building in cell row 5, col 5
 
-test('heightAt finds the tallest building next to the point', () => {
+test('heightAt reads the cell under the point, else the median around it', () => {
   assert.equal(heightAt(grid, 15.0055, -4.0055), 20);
-  assert.equal(heightAt(grid, 15.0065, -4.0045), 20);   // one cell off still counts
+  assert.equal(heightAt(grid, 15.0065, -4.0045), 20);   // empty cell next to the building
   assert.equal(heightAt(grid, 15.0015, -4.0015), 0);
   assert.equal(heightAt(grid, 14, -3), 0);               // outside the grid
 });

@@ -4,14 +4,14 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { inKinshasa, type Fix } from './geo.ts';
 import { observationsFromMatch, type Osrm } from './osrm.ts';
-import { searchPlaces } from './places.ts';
+import { PLACES, searchPlaces } from './places.ts';
 import type { Box, Store } from './store.ts';
-import { DemoTraffic, serveRoute, streetStates, toGeoJSON } from './traffic.ts';
+import { DemoTraffic, serveRoute, streetStates, toGeoJSON, type Mode } from './traffic.ts';
 import { TripBuffer } from './trips.ts';
 import { heightAt, type HeightGrid } from './heights.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 
-export interface AppDeps { store: Store; osrm: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
+export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
   heights?: HeightGrid | null; publicConfig?: { maptilerKey?: string; googleKey?: string } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
@@ -33,7 +33,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {} }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {} }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -79,16 +79,21 @@ export function buildApp({ store, osrm, salt, now = Date.now, logger = false, de
     return toGeoJSON(streetStates(store, box, now(), demo));
   });
 
-  app.get<{ Querystring: { from?: string; to?: string } }>('/api/route', async (req, reply) => {
+  app.get<{ Querystring: { from?: string; to?: string; mode?: string } }>('/api/route', async (req, reply) => {
     const from = parseLatLng(req.query.from), to = parseLatLng(req.query.to);
+    const mode: Mode = req.query.mode === 'moto' || req.query.mode === 'foot' ? req.query.mode : 'car';
     if (!from || !to) return reply.code(400).send({ error: 'from/to must be lat,lng in Kinshasa' });
     if (!osrm) return reply.code(503).send({ error: 'routing not configured (OSRM_URL)' });
-    const res = await osrm.route(from, to);
+    // Walking uses the foot router when one is set; otherwise the road route at walking pace.
+    const footRouted = mode === 'foot' && !!osrmFoot;
+    const res = footRouted ? await osrmFoot!.route(from, to) : await osrm.route(from, to);
     if (res.code !== 'Ok' || !res.routes?.length) return reply.code(404).send({ error: 'no route' });
-    if (demo) demo.paint(res.routes[0], now());
-    const routes = res.routes.map(r => serveRoute(store, r, now(), demo)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
-    return { routes };
+    if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
+    const routes = res.routes.map(r => serveRoute(store, r, now(), demo, mode, footRouted)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
+    return { routes, mode, footRouted };
   });
+
+  app.get('/api/landmarks', async () => ({ places: PLACES.map(({ id, name, lat, lng }) => ({ id, name, lat, lng })) }));
 
   app.get<{ Querystring: { q?: string } }>('/api/places', async req => ({ places: searchPlaces(req.query.q ?? '') }));
 

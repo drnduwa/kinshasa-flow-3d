@@ -45,10 +45,21 @@ Pour supprimer la version de test : page du service dans Render, **Settings**, p
 
 Le badge « Trafic de démonstration » rappelle que les couleurs sont des exemples, pas des mesures.
 
+## Langue et mode
+
+- **LN / FR** en haut à droite : tout le texte de l'écran est en lingala (par défaut) ou en français. Les annonces vocales restent en français (les téléphones n'ont pas de voix lingala).
+  Le lingala est un premier jet à faire relire par quelqu'un de Kinshasa (fichier `src/web/i18n.ts`).
+- **Motuka / Wewa / Na makolo** (voiture, moto, à pied) au-dessus de la recherche.
+  - Moto : même itinéraire que la voiture, mais le temps suppose que la moto se faufile dans les bouchons (au moins 18 km/h dans un bouchon, 10 km/h quand c'est bloqué).
+  - À pied : temps de marche ; le trafic reste affiché pour information. Pour un vrai itinéraire piéton, ajoutez dans Render > Environment
+    `OSRM_FOOT_URL` = `https://routing.openstreetmap.de/routed-foot` (serveur public gratuit, pour des essais). Sans lui, l'app prend la route des voitures au pas.
+- Avant le départ, les itinéraires sont proposés côte à côte avec leur temps et leurs bouchons.
+
 ## Réalisme (boutons à droite de la carte)
 
 - **Jour·A / Nuit·A** : le jour et la nuit suivent le vrai soleil de Kinshasa (A = automatique). Appuyez pour forcer le jour ou la nuit.
-- **Autos** : des voitures d'exemple roulent dans les rues, plus nombreuses et plus lentes là où le trafic est lent. Ce sont des décors, pas des mesures.
+- **Mituka / Autos** (éteint au départ) : des voitures roulent seulement sur les rues dont le trafic est connu, dans leur voie et dans le bon sens, plus nombreuses et plus lentes là où c'est rouge. Elles s'arrêtent derrière vous.
+- Chaque grande rue est colorée selon son trafic (vert, orange, rouge, rouge foncé), avec la légende à gauche.
 - Les bâtiments ont leur vraie hauteur (données Google Open Buildings 2023) et des façades de couleurs variées.
 - **Sat.** apparaît seulement si `MAPTILER_KEY` est rempli dans Render (Environment). Compte gratuit sur maptiler.com, sans carte bancaire ; l'offre gratuite est réservée aux essais.
 - **Google 3D** apparaît seulement si `GOOGLE_MAPS_KEY` est rempli. Il faut un projet Google Cloud avec la facturation ouverte et l'API « Map Tiles » activée. Les 1 000 premiers chargements par mois sont gratuits, ensuite 6 $ les 1 000.

@@ -111,3 +111,34 @@ export function shadowMesh(len = 4.8, width = 2.3) {
   m.rotation.x = -Math.PI / 2; m.position.y = 0.03;
   return m;
 }
+
+/** Motorbike with its rider (a "wewa"), about 2 m long; same axes as the car. */
+export function motoModel(color = 0xd71f3a) {
+  const g = new THREE.Group();
+  for (const x of [0.72, -0.72]) {
+    const w = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.09, 8, 20), mat.tyre); w.position.set(x, 0.33, 0); g.add(w);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 10), mat.rim); hub.rotation.x = Math.PI / 2; hub.position.set(x, 0.33, 0); g.add(hub);
+  }
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.32, 0.36), mat.paint(color)); tank.position.set(0.15, 0.78, 0); g.add(tank);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.32), mat.trim); seat.position.set(-0.4, 0.9, 0); g.add(seat);
+  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.3), mat.rim); engine.position.set(0, 0.48, 0); g.add(engine);
+  const fork = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.08), mat.rim); fork.position.set(0.65, 0.65, 0); fork.rotation.z = 0.35; g.add(fork);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.7), mat.trim); bar.position.set(0.55, 1.02, 0); g.add(bar);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.16), mat.head); lamp.position.set(0.78, 0.92, 0); g.add(lamp);
+  // Rider: jacket, legs, helmet.
+  const jacket = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.55, 0.42), jacket); torso.position.set(-0.25, 1.25, 0); torso.rotation.z = -0.25; g.add(torso);
+  for (const z of [0.15, -0.15]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.13), mat.trim); leg.position.set(-0.05, 0.92, z); g.add(leg); }
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), mat.paint(0xfacc15)); helmet.position.set(-0.12, 1.66, 0); g.add(helmet);
+  return g;
+}
+
+/** Someone walking: body, head, legs; about 1.7 m tall. */
+export function walkerModel() {
+  const g = new THREE.Group();
+  const shirt = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.7 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.5, 4, 10), shirt); body.position.y = 1.15; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), skin); head.position.y = 1.62; g.add(head);
+  for (const z of [0.1, -0.1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 4, 8), mat.trim); leg.position.set(0, 0.42, z); g.add(leg); }
+  return g;
+}

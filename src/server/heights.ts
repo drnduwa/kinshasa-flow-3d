@@ -15,14 +15,20 @@ export function loadHeights(base: string): HeightGrid | null {
   return { ...meta, cells };
 }
 
-/** Tallest building height (m) within about one cell of the point; 0 when none is known. */
+/**
+ * Building height (m) at the point: the grid cell under it, or, when that cell is empty (the centre
+ * of an L-shaped house, a courtyard), the median of the cells around it; 0 when none is known.
+ */
 export function heightAt(g: HeightGrid, lng: number, lat: number): number {
   const c = Math.floor((lng - g.west) / g.step), r = Math.floor((g.north - lat) / g.step);
-  let best = 0;
+  if (r >= 0 && c >= 0 && r < g.rows && c < g.cols && g.cells[r * g.cols + c] > 0) return g.cells[r * g.cols + c] * g.unitM;
+  const around: number[] = [];
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     const rr = r + dr, cc = c + dc;
     if (rr < 0 || cc < 0 || rr >= g.rows || cc >= g.cols) continue;
-    best = Math.max(best, g.cells[rr * g.cols + cc]);
+    if (g.cells[rr * g.cols + cc] > 0) around.push(g.cells[rr * g.cols + cc]);
   }
-  return best * g.unitM;
+  if (!around.length) return 0;
+  around.sort((a, b) => a - b);
+  return around[Math.floor(around.length / 2)] * g.unitM;
 }
