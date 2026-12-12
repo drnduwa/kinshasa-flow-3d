@@ -7,12 +7,13 @@
  */
 import type { ExpressionSpecification, Map as MLMap } from 'maplibre-gl';
 import type { TrafficCar } from './car-layer.ts';
+import type { ThingKind } from './car-model.ts';
 
 type LngLat = [number, number];
 export type Level = 'fluide' | 'modere' | 'bouchon' | 'bloque';
 interface Road { pts: LngLat[]; cum: number[]; len: number; level: Level; key: string; dirs: Array<1 | -1>; chunks: Level[] }
 const CHUNK_M = 50;
-interface Car { road: Road; dir: 1 | -1; d: number; v: number; vmax: number; jitter: number; color: number; stuck: number; pos: LngLat; heading: number }
+interface Car { road: Road; dir: 1 | -1; d: number; v: number; vmax: number; jitter: number; kind: ThingKind; len: number; accent: number; color: number; stuck: number; pos: LngLat; heading: number }
 
 export const CAR_SCALE = 1.5;                 // every car is drawn 1.5 × real size so it reads from the chase camera
 const CAR_LEN = 4.2 * CAR_SCALE, CAR_W = 1.8 * CAR_SCALE;
@@ -23,7 +24,14 @@ const COLOURED = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
 const KMH: Record<Level, number> = { fluide: 40, modere: 22, bouchon: 9, bloque: 3 };
 /** Share of each lane's length taken by cars (bumper to bumper), by level. */
 const FILL: Record<Level, number> = { fluide: 0.12, modere: 0.3, bouchon: 0.6, bloque: 0.8 };
-const COLORS = [0xf5f5f5, 0xf5f5f5, 0x1f2937, 0x9ca3af, 0x2563eb, 0xfacc15, 0xdc2626, 0x0f766e, 0xe5e7eb, 0x7c2d12];
+const COLORS = [0xf5f5f5, 0xf5f5f5, 0x1f2937, 0x9ca3af, 0x2563eb, 0xdc2626, 0x0f766e, 0xe5e7eb, 0x7c2d12];
+/** Kinshasa's traffic mix: many yellow taxis, minibuses and wewa motos among private cars. */
+const MIX: { kind: ThingKind; share: number; len: number; color: () => number; accent: () => number }[] = [
+  { kind: 'taxi', share: 0.35, len: 4.2, color: () => 0xfacc15, accent: () => 0x1d4ed8 },
+  { kind: 'bus', share: 0.15, len: 5.4, color: () => [0xfacc15, 0xf5f5f5, 0x1d4ed8][Math.floor(Math.random() * 3)], accent: () => 0x1d4ed8 },
+  { kind: 'moto', share: 0.22, len: 2.0, color: () => [0xdc2626, 0x111827, 0x2563eb, 0x9ca3af][Math.floor(Math.random() * 4)], accent: () => [0x1e3a8a, 0x166534, 0x7c2d12, 0x4b5563][Math.floor(Math.random() * 4)] },
+  { kind: 'car', share: 0.28, len: 4.2, color: () => COLORS[Math.floor(Math.random() * COLORS.length)], accent: () => 0 },
+];
 const R = 6_371_000, rad = (d: number) => (d * Math.PI) / 180;
 const metres = (a: LngLat, b: LngLat) => Math.hypot(rad(b[0] - a[0]) * Math.cos(rad((a[1] + b[1]) / 2)), rad(b[1] - a[1])) * R;
 const bearing = (a: LngLat, b: LngLat) => ((Math.atan2((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1]) * 180) / Math.PI + 360) % 360;
@@ -86,8 +94,11 @@ export function trafficSim(map: MLMap, onCars: (cars: TrafficCar[]) => void, opt
 
   const chunkAt = (r: Road, dir: 1 | -1, d: number) => r.chunks[Math.min(r.chunks.length - 1, Math.floor((dir === 1 ? d : r.len - d) / CHUNK_M))];
   function newCar(road: Road, dir: 1 | -1, d: number): Car {
+    let x = rnd(), type = MIX[MIX.length - 1];
+    for (const t of MIX) { if (x < t.share) { type = t; break; } x -= t.share; }
     const jitter = 0.8 + rnd() * 0.4, vmax = (KMH[chunkAt(road, dir, d)] * jitter) / 3.6;
-    const k: Car = { road, dir, d, v: vmax * 0.7, vmax, jitter, color: COLORS[Math.floor(rnd() * COLORS.length)], stuck: 0, pos: [0, 0], heading: 0 };
+    const k: Car = { road, dir, d, v: vmax * 0.7, vmax, jitter, kind: type.kind, len: type.len * CAR_SCALE, accent: type.accent(),
+      color: type.color(), stuck: 0, pos: [0, 0], heading: 0 };
     place(k); return k;
   }
 
@@ -149,7 +160,7 @@ export function trafficSim(map: MLMap, onCars: (cars: TrafficCar[]) => void, opt
       lane.sort((a, b) => b.d - a.d);
       lane.forEach((k, i) => {
         const lead = lane[i - 1];
-        const gap = lead ? lead.d - k.d - CAR_LEN : Infinity;
+        const gap = lead ? lead.d - k.d - (lead.len + k.len) / 2 : Infinity;
         k.vmax = (KMH[chunkAt(k.road, k.dir, k.d)] * k.jitter) / 3.6;   // speed of the stretch the car is on
         let want = Math.min(k.vmax, Math.max(0, (gap - MIN_GAP) / HEADWAY_S));
         // Cars crossing or turning just ahead (other streets): wait until the way is clear.
@@ -157,7 +168,7 @@ export function trafficSim(map: MLMap, onCars: (cars: TrafficCar[]) => void, opt
         else if (gap > CAR_LEN && blockedAhead(k)) want = k.stuck > 4 ? want : 0;
         k.stuck = want < 0.2 ? k.stuck + dt : 0;
         k.v += Math.max(-7 * dt, Math.min(2.5 * dt, want - k.v));
-        k.d = Math.min(k.d + Math.max(0, k.v) * dt, lead ? Math.max(k.d, lead.d - CAR_LEN - 0.5) : Infinity);
+        k.d = Math.min(k.d + Math.max(0, k.v) * dt, lead ? Math.max(k.d, lead.d - (lead.len + k.len) / 2 - 0.5) : Infinity);
       });
     }
     cars = cars.filter(k => k.d < k.road.len);
@@ -210,7 +221,7 @@ export function trafficSim(map: MLMap, onCars: (cars: TrafficCar[]) => void, opt
       if (!enabled) return;
       if (now - lastScan > 2500) { lastScan = now; scan(); spawn(); }
       step(dt);
-      onCars(cars.map(k => ({ lng: k.pos[0], lat: k.pos[1], heading: k.heading, color: k.color })));
+      onCars(cars.map(k => ({ lng: k.pos[0], lat: k.pos[1], heading: k.heading, color: k.color, kind: k.kind, accent: k.accent })));
     },
   };
 }

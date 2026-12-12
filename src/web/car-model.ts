@@ -142,3 +142,40 @@ export function walkerModel() {
   for (const z of [0.1, -0.1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 4, 8), mat.trim); leg.position.set(0, 0.42, z); g.add(leg); }
   return g;
 }
+
+// ───────── Kinshasa street life, drawn with instancing (one draw call per part) ─────────
+export type ThingKind = 'car' | 'taxi' | 'bus' | 'moto' | 'walker' | 'vendor' | 'stall';
+/** A part of a thing: geometry plus a fixed colour, or 'main' / 'accent' for the per-instance colours. */
+export interface Part { geo: THREE.BufferGeometry; color: number | 'main' | 'accent'; glass?: boolean }
+
+function box(w: number, h: number, d: number, x: number, y: number, z = 0) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; }
+function wheels(xs: number[], half: number, r = 0.33) {
+  const gs: THREE.BufferGeometry[] = [];
+  for (const x of xs) for (const z of [half, -half]) { const t = new THREE.CylinderGeometry(r, r, 0.22, 10); t.rotateX(Math.PI / 2); t.translate(x, r, z); gs.push(t); }
+  return mergeAll(gs);
+}
+
+export function thingParts(): Record<ThingKind, Part[]> {
+  const car = trafficParts();
+  return {
+    car: [{ geo: car.body, color: 'main' }, { geo: car.cabin, color: 'main' }, { geo: car.windows, color: 0x0f1b2a, glass: true }, { geo: car.tyres, color: 0x151515 }],
+    // Kinshasa taxi: yellow body with a blue band along the side.
+    taxi: [{ geo: car.body, color: 'main' }, { geo: car.cabin, color: 'main' }, { geo: car.windows, color: 0x0f1b2a, glass: true },
+      { geo: box(4.14, 0.18, 1.79, 0, 0.85), color: 'accent' }, { geo: car.tyres, color: 0x151515 }],
+    // Minibus (the old Mercedes 207 kind): tall box, window band, roof rack.
+    bus: [{ geo: box(5.4, 1.5, 2.0, 0, 1.15), color: 'main' }, { geo: box(4.6, 0.5, 2.03, -0.3, 1.55), color: 0x0f1b2a, glass: true },
+      { geo: box(5.42, 0.16, 2.04, 0, 0.75), color: 'accent' }, { geo: box(3.2, 0.12, 1.7, -0.4, 2.0), color: 0x3f3f46 }, { geo: wheels([1.8, -1.8], 0.95, 0.38), color: 0x151515 }],
+    // Wewa: moto taxi with its rider.
+    moto: [{ geo: box(1.0, 0.35, 0.34, 0.1, 0.7), color: 'main' }, { geo: wheels([0.7, -0.7], 0, 0.3), color: 0x151515 },
+      { geo: box(0.3, 0.6, 0.42, -0.25, 1.2), color: 'accent' }, { geo: box(0.3, 0.3, 0.3, -0.15, 1.65), color: 0xfacc15 }],
+    walker: [{ geo: box(0.3, 0.75, 0.42, 0, 1.15), color: 'main' }, { geo: box(0.22, 0.25, 0.22, 0, 1.68), color: 0x5b3a22 },
+      { geo: box(0.2, 0.75, 0.36, 0, 0.38), color: 0x1f2937 }],
+    // Street vendor with a basin of goods on the head.
+    vendor: [{ geo: box(0.34, 0.95, 0.46, 0, 0.75), color: 'main' }, { geo: box(0.22, 0.25, 0.22, 0, 1.36), color: 0x5b3a22 },
+      { geo: new THREE.CylinderGeometry(0.36, 0.26, 0.16, 12).translate(0, 1.56, 0), color: 'accent' }],
+    // Stall: table with goods and a big parasol.
+    stall: [{ geo: box(1.6, 0.08, 0.9, 0, 0.85), color: 0x8b5a2b }, { geo: box(1.5, 0.18, 0.8, 0, 0.98), color: 'accent' },
+      { geo: new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6).translate(0, 1.1, 0), color: 0x52525b },
+      { geo: new THREE.ConeGeometry(1.4, 0.55, 10, 1, true).translate(0, 2.3, 0), color: 'main' }],
+  };
+}

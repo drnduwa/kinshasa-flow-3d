@@ -2,17 +2,19 @@
 import * as THREE from 'three';
 import * as maplibregl from 'maplibre-gl';
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl';
-import { heroCar, motoModel, shadowMesh, trafficParts, walkerModel } from './car-model.ts';
+import { heroCar, motoModel, shadowMesh, thingParts, walkerModel, type ThingKind } from './car-model.ts';
 
-export interface TrafficCar { lng: number; lat: number; heading: number; color: number }
+export interface TrafficCar { lng: number; lat: number; heading: number; color: number; kind?: ThingKind; accent?: number }
 export interface CarLayer extends CustomLayerInterface {
   setPose(lng: number, lat: number, headingDeg: number): void;
   setTraffic(cars: TrafficCar[]): void;
+  /** People, vendors and stalls along the streets. */
+  setLife(things: TrafficCar[]): void;
   setDaylight(sunAzimuthDeg: number, sunElevationDeg: number, night: boolean): void;
   setVehicle(kind: 'car' | 'moto' | 'foot'): void;
 }
 
-const MAX_TRAFFIC = 160;
+const MAX_PER_KIND = 220;
 
 /** `scale` enlarges every car the same amount so it reads well from the chase camera. */
 export function carLayer(scale = 1.8): CarLayer {
@@ -25,15 +27,23 @@ export function carLayer(scale = 1.8): CarLayer {
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06;
   const heroRoot = new THREE.Group(); heroRoot.add(models.car, shadows3.car, ring); scene.add(heroRoot);
 
-  const parts = trafficParts();
-  const bodyMat = new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 });
-  const bodies = new THREE.InstancedMesh(parts.body, bodyMat, MAX_TRAFFIC);
-  const cabins = new THREE.InstancedMesh(parts.cabin, bodyMat, MAX_TRAFFIC);
-  const windows = new THREE.InstancedMesh(parts.windows, parts.glass, MAX_TRAFFIC);
-  const tyres = new THREE.InstancedMesh(parts.tyres, parts.tyre, MAX_TRAFFIC);
+  // One InstancedMesh per part of each kind of thing (taxi, minibus, wewa, people, stalls…).
+  const kinds = thingParts();
+  const groups = new Map<ThingKind, { meshes: { mesh: THREE.InstancedMesh; tint: 'main' | 'accent' | null }[] }>();
+  for (const [kind, parts] of Object.entries(kinds) as [ThingKind, ReturnType<typeof thingParts>[ThingKind]][]) {
+    const meshes = parts.map(p => {
+      const material = p.glass
+        ? new THREE.MeshStandardMaterial({ color: p.color as number, metalness: 0.6, roughness: 0.15 })
+        : new THREE.MeshStandardMaterial({ color: typeof p.color === 'number' ? p.color : 0xffffff, metalness: 0.08, roughness: 0.55, side: THREE.DoubleSide });
+      const mesh = new THREE.InstancedMesh(p.geo, material, MAX_PER_KIND);
+      mesh.count = 0; mesh.frustumCulled = false; scene.add(mesh);
+      return { mesh, tint: typeof p.color === 'number' ? null : p.color };
+    });
+    groups.set(kind, { meshes });
+  }
   const shadowGeo = shadowMesh(4.6, 2.2);
-  const shadows = new THREE.InstancedMesh(shadowGeo.geometry, shadowGeo.material as THREE.Material, MAX_TRAFFIC);
-  for (const m of [bodies, cabins, windows, tyres, shadows]) { m.count = 0; m.frustumCulled = false; scene.add(m); }
+  const shadows = new THREE.InstancedMesh(shadowGeo.geometry, shadowGeo.material as THREE.Material, MAX_PER_KIND * 2);
+  shadows.count = 0; shadows.frustumCulled = false; scene.add(shadows);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.2);
   // Scene axes are mercator: x east, y south, z up.
@@ -42,7 +52,7 @@ export function carLayer(scale = 1.8): CarLayer {
   scene.add(hemi, sun);
 
   let pose = { lng: 15.3, lat: -4.33, heading: 0 };
-  let traffic: TrafficCar[] = [];
+  let traffic: TrafficCar[] = [], life: TrafficCar[] = [];
   const tmp = new THREE.Matrix4(), rotX = new THREE.Matrix4().makeRotationX(Math.PI / 2), col = new THREE.Color();
 
   /** Matrix placing a car at lng/lat, heading clockwise from north, relative to the mercator origin. */
@@ -60,7 +70,8 @@ export function carLayer(scale = 1.8): CarLayer {
     setVehicle(kind) {
       heroRoot.clear(); heroRoot.add(models[kind], shadows3[kind], ring); map?.triggerRepaint();
     },
-    setTraffic(cars) { traffic = cars.slice(0, MAX_TRAFFIC); map?.triggerRepaint(); },
+    setTraffic(cars) { traffic = cars; map?.triggerRepaint(); },
+    setLife(things) { life = things; map?.triggerRepaint(); },
     setDaylight(az, elev, night) {
       const a = (az * Math.PI) / 180, e = (Math.max(5, elev) * Math.PI) / 180;
       sun.position.set(Math.sin(a) * Math.cos(e) * 100, -Math.cos(a) * Math.cos(e) * 100, Math.sin(e) * 100);
@@ -78,14 +89,24 @@ export function carLayer(scale = 1.8): CarLayer {
       const origin = maplibregl.MercatorCoordinate.fromLngLat([pose.lng, pose.lat], 0);
       heroRoot.matrixAutoUpdate = false;
       place(heroRoot.matrix, pose.lng, pose.lat, pose.heading, origin);
-      const m = new THREE.Matrix4();
-      traffic.forEach((c, i) => {
+      const m = new THREE.Matrix4(), counts = new Map<ThingKind, number>();
+      let nShadow = 0;
+      for (const c of [...traffic, ...life]) {
+        const kind = c.kind ?? 'car', g = groups.get(kind)!, i = counts.get(kind) ?? 0;
+        if (i >= MAX_PER_KIND) continue;
+        counts.set(kind, i + 1);
         place(m, c.lng, c.lat, c.heading, origin);
-        bodies.setMatrixAt(i, m); cabins.setMatrixAt(i, m); windows.setMatrixAt(i, m); tyres.setMatrixAt(i, m); shadows.setMatrixAt(i, m);
-        bodies.setColorAt(i, col.setHex(c.color)); cabins.setColorAt(i, col);
-      });
-      for (const im of [bodies, cabins, windows, tyres, shadows]) { im.count = traffic.length; im.instanceMatrix.needsUpdate = true; }
-      for (const im of [bodies, cabins]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        for (const { mesh, tint } of g.meshes) {
+          mesh.setMatrixAt(i, m);
+          if (tint) mesh.setColorAt(i, col.setHex(tint === 'main' ? c.color : c.accent ?? c.color));
+        }
+        if ((kind === 'car' || kind === 'taxi' || kind === 'bus') && nShadow < MAX_PER_KIND * 2) shadows.setMatrixAt(nShadow++, m);
+      }
+      for (const [kind, g] of groups) for (const { mesh } of g.meshes) {
+        mesh.count = counts.get(kind) ?? 0; mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+      shadows.count = nShadow; shadows.instanceMatrix.needsUpdate = true;
       const proj = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]);
       camera.projectionMatrix = proj.multiply(new THREE.Matrix4().makeTranslation(origin.x, origin.y, 0));
       renderer.resetState();

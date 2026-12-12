@@ -69,3 +69,10 @@ Build it with `npx vite build --config vite.proto.config.js`.
 - `GET /api/route?mode=car|moto|foot`: moto times assume it slips through jams; walking uses `OSRM_FOOT_URL` when set (else the road route at 1.3 m/s).
 - On-screen text in Lingala (default) and French (`src/web/i18n.ts`); the Lingala is a draft to be reviewed by a fluent speaker. Voice announcements stay in French.
 - Sample cars (off by default) drive only streets with a known traffic level, per 50 m stretch, one lane per direction, one-way streets respected.
+
+## Kinshasa street life (style inspired by Kinshasa street scenes, nothing copied)
+
+- Shop fronts and sign bands on ground floors facing busy streets (`realism.ts`), warm-lit at night.
+- Sample traffic mix: yellow taxis with a blue band, minibuses, wewa motos, private cars (`car-model.ts` `thingParts`).
+- People, vendors and parasol stalls on pavements (`street-life.ts`), more near landmarks and junctions.
+- Rain from Open-Meteo's current weather for Kinshasa (`rain.ts`; free for non-commercial use).

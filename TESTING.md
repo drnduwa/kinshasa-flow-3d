@@ -59,6 +59,10 @@ Le badge « Trafic de démonstration » rappelle que les couleurs sont des exemp
 
 - **Jour·A / Nuit·A** : le jour et la nuit suivent le vrai soleil de Kinshasa (A = automatique). Appuyez pour forcer le jour ou la nuit.
 - **Mituka / Autos** (éteint au départ) : des voitures roulent seulement sur les rues dont le trafic est connu, dans leur voie et dans le bon sens, plus nombreuses et plus lentes là où c'est rouge. Elles s'arrêtent derrière vous.
+- **Bato / Gens** (allumé) : passants, vendeuses et étals avec parasols sur les trottoirs des grandes rues, plus nombreux près des marchés, des lieux connus et des carrefours.
+- **Mbula / Pluie·A** : la pluie tombe quand il pleut vraiment à Kinshasa (météo gratuite Open-Meteo, sans compte ; gratuite pour un usage non commercial). Appuyez pour la forcer ou l'enlever.
+- Les rez-de-chaussée des grandes rues sont peints comme des boutiques, avec une enseigne ; la nuit ils s'allument.
+- Les voitures d'exemple (Mituka) sont des taxis jaunes à bande bleue, des minibus, des wewa et des voitures.
 - Chaque grande rue est colorée selon son trafic (vert, orange, rouge, rouge foncé), avec la légende à gauche.
 - Les bâtiments ont leur vraie hauteur (données Google Open Buildings 2023) et des façades de couleurs variées.
 - **Sat.** apparaît seulement si `MAPTILER_KEY` est rempli dans Render (Environment). Compte gratuit sur maptiler.com, sans carte bancaire ; l'offre gratuite est réservée aux essais.

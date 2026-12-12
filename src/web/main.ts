@@ -8,6 +8,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 runs its tile worker from a separate file; bundle it so the built site serves it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { carLayer } from './car-layer.ts';
+import { streetLife } from './street-life.ts';
+import { rainNow, rainOverlay, type RainState } from './rain.ts';
 import { CAR_SCALE, demoColouredClasses, demoLevelExpression, trafficSim } from './traffic-sim.ts';
 import { applySkyAndLight, DAY_STYLE, NIGHT_STYLE, realBuildings, setGoogle3D, setSatellite, sunPosition, type BuildingsHandle } from './realism.ts';
 import { followOnly, getConsent, setConsent, startSharing, type Vehicle } from './gps.ts';
@@ -117,7 +119,7 @@ function addStreetLayers() {
 /** Sky, sun light on buildings and the cars' lights follow the real sun over Kinshasa. */
 function applyLook() {
   const sun = sunPosition(new Date(), KIN[1], KIN[0]);
-  applySkyAndLight(map, sun, night);
+  applySkyAndLight(map, sun, night, rainLayer.on);
   car.setDaylight(sun.azimuth, sun.elevation, night);
 }
 function wantNight() {
@@ -140,6 +142,24 @@ let cfg: Cfg = { maptilerKey: null, googleKey: null, heights: false };
 let sat = false, google = false, carsOn = false;
 let heroPose: { lng: number; lat: number; heading: number; color: number } | null = null;
 const sim = trafficSim(map, cars => car.setTraffic(cars), { demo: () => demoTraffic, hero: () => heroPose });
+let lifeOn = true;
+const life = streetLife(map, things => car.setLife(things),
+  () => landmarkData.features.map(f => (f.geometry as GeoJSON.Point).coordinates as [number, number]));
+
+// ───────── Rain: follows the real weather in Kinshasa (auto), or forced on/off to preview ─────────
+const rainLayer = rainOverlay($('#stage'));
+let rainMode: 'auto' | 'on' | 'off' = 'auto', rainReal: RainState | null = null;
+function applyRain() {
+  const st = rainMode === 'on' ? { raining: true, heavy: false } : rainMode === 'off' ? null : rainReal;
+  rainLayer.set(st);
+  $('#rain').setAttribute('aria-pressed', String(!!st?.raining));
+  $('#rain').textContent = t('rain') + (rainMode === 'auto' ? '·A' : '');
+  if (map.isStyleLoaded()) applyLook();
+}
+async function checkWeather() { try { rainReal = await rainNow(); } catch { rainReal = null; } applyRain(); }
+void checkWeather(); setInterval(checkWeather, 10 * 60_000);
+$('#rain').onclick = () => { rainMode = rainMode === 'auto' ? (rainLayer.on ? 'off' : 'on') : rainMode === 'on' ? 'off' : 'auto'; applyRain(); };
+$('#life').onclick = () => { lifeOn = !lifeOn; $('#life').setAttribute('aria-pressed', String(lifeOn)); life.setEnabled(lifeOn && !lite); };
 
 fetch(`${API}/config`).then(r => r.json()).then((c: Cfg) => {
   cfg = c;
@@ -353,7 +373,7 @@ function applyLite() {
 }
 $('#lite').onclick = () => {
   lite = !lite; $('#lite').setAttribute('aria-pressed', String(lite));
-  applyLite(); sim.setEnabled(carsOn && !lite);
+  applyLite(); sim.setEnabled(carsOn && !lite); life.setEnabled(lifeOn && !lite);
 };
 if (!document.createElement('canvas').getContext('webgl2') || ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4) <= 1) $('#lite').click();
 
@@ -445,7 +465,7 @@ function setMode(m: Mode) {
   for (const b of document.querySelectorAll<HTMLElement>('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
 }
 for (const b of document.querySelectorAll<HTMLElement>('[data-mode]')) b.onclick = () => setMode(b.dataset.mode as Mode);
-for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.onclick = () => { setLang(b.dataset.lang as Lang); updateNight(); };
+for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.onclick = () => { setLang(b.dataset.lang as Lang); updateNight(); applyRain(); };
 setMode(mode);
 setLang((localStorage.getItem('kf-lang') as Lang | null) ?? 'ln');
 $('#demo').onclick = () => void begin(true);
@@ -483,6 +503,7 @@ let lastBuildings = 0;
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   sim.tick(now, dt);
+  life.tick(now, dt);
   if (nav && now - lastBuildings > 2500) { lastBuildings = now; void buildings?.refresh(); }
   const n = nav;
   if (n) {

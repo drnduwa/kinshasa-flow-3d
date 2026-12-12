@@ -2,6 +2,7 @@
  * The city's look: sky and sun light, day and night maps, real building heights,
  * optional satellite ground (MapTiler key) and optional Google photo-real 3D city (Google key).
  */
+import type * as maplibregl from 'maplibre-gl';
 import type { ExpressionSpecification, GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 
 export const DAY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -22,9 +23,11 @@ export function sunPosition(date: Date, lat: number, lng: number) {
 }
 
 /** Sky colours and the light that shades buildings, for the current sun. */
-export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: number }, night: boolean) {
-  const golden = !night && sun.elevation < 12;
-  map.setSky(night
+export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: number }, night: boolean, raining = false) {
+  const golden = !night && !raining && sun.elevation < 12;
+  map.setSky(raining && !night
+    ? { 'sky-color': '#8a96a3', 'horizon-color': '#aab4bf', 'fog-color': '#b8c0c8', 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.8, 'fog-ground-blend': 0.6 }
+    : night
     ? { 'sky-color': '#0b1830', 'horizon-color': '#1d2b4a', 'fog-color': '#0d1526', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 }
     : { 'sky-color': golden ? '#f3b27a' : '#7fb8ec', 'horizon-color': golden ? '#ffd9a8' : '#dcecf8', 'fog-color': golden ? '#f4dcc2' : '#e8eef3',
         'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.9 });
@@ -38,32 +41,47 @@ export function applySkyAndLight(map: MLMap, sun: { azimuth: number; elevation: 
 const DAY_FACADES = ['#e6ded0', '#dcd2bf', '#d8c3a0', '#cdb08a', '#efe9de', '#d9cdb8', '#c9b79c', '#e3d3b6', '#bfc7c4', '#d4c8b0'];
 const NIGHT_FACADES = ['#3b3f4a', '#42454f', '#47443f', '#3d4148', '#4a4842', '#3f3d45', '#44464a', '#4b463d', '#3a4045', '#45423d'];
 
+// Ground floors on busy streets: painted shop fronts (bright, like Kinshasa's boutiques, phone shops and pharmacies),
+// with a sign band above. At night they glow warm, as if lit.
+const SHOP_DAY = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#facc15', '#ea580c', '#db2777', '#65a30d'];
+const SHOP_NIGHT = ['#fbbf24', '#f97316', '#fde68a', '#fb923c', '#facc15', '#fcd34d', '#f59e0b', '#fdba74', '#fef08a', '#fbbf24'];
+const SIGN_DAY = ['#ffffff', '#fef3c7', '#facc15', '#ffffff', '#e0f2fe'];
+const SIGN_NIGHT = ['#fff7ed', '#fef9c3', '#ffffff', '#fde68a', '#e0f2fe'];
+const BUSY = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+
 export interface BuildingsHandle { refresh(force?: boolean): void; setNight(n: boolean): void; setVisible(v: boolean): void; hasHeights: boolean }
 
 export function realBuildings(map: MLMap, api: string, hasHeights: boolean): BuildingsHandle {
   const cache = new Map<string, number>();
   let night = false, visible = true, busy = false, lastCentre: [number, number] = [0, 0], lastCount = -1;
 
-  const facadeExpr = (): ExpressionSpecification => {
-    const pal = night ? NIGHT_FACADES : DAY_FACADES;
-    const m: unknown[] = ['match', ['get', 'c']]; pal.forEach((c, i) => m.push(i, c)); m.push(pal[0]);
+  const pick = (prop: string, pal: string[]): ExpressionSpecification => {
+    const m: unknown[] = ['match', ['%', ['get', prop], pal.length]]; pal.forEach((c, i) => m.push(i, c)); m.push(pal[0]);
     return m as ExpressionSpecification;
   };
+  const facadeExpr = () => pick('c', night ? NIGHT_FACADES : DAY_FACADES);
+  const shopExpr = () => pick('c', night ? SHOP_NIGHT : SHOP_DAY);
+  const signExpr = () => pick('c', night ? SIGN_NIGHT : SIGN_DAY);
 
   function ensureLayer() {
     if (!map.getSource('kf-buildings')) map.addSource('kf-buildings', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!map.getLayer('kf-buildings')) {
       const before = map.getLayer('route') ? 'route' : undefined;
       map.addLayer({ id: 'kf-buildings', type: 'fill-extrusion', source: 'kf-buildings', minzoom: 14,
-        paint: { 'fill-extrusion-color': facadeExpr(), 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0,
+        paint: { 'fill-extrusion-color': facadeExpr(), 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'],
           'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true } }, before);
+      const shops: maplibregl.FilterSpecification = ['==', ['get', 'shop'], 1];
+      map.addLayer({ id: 'kf-shops', type: 'fill-extrusion', source: 'kf-buildings', minzoom: 15, filter: shops,
+        paint: { 'fill-extrusion-color': shopExpr(), 'fill-extrusion-height': ['get', 'st'], 'fill-extrusion-base': 0, 'fill-extrusion-vertical-gradient': false } }, before);
+      map.addLayer({ id: 'kf-signs', type: 'fill-extrusion', source: 'kf-buildings', minzoom: 15, filter: shops,
+        paint: { 'fill-extrusion-color': signExpr(), 'fill-extrusion-height': ['get', 'b'], 'fill-extrusion-base': ['get', 'st'], 'fill-extrusion-vertical-gradient': false } }, before);
     }
   }
 
   /** Hide the map style's own buildings once ours are drawn. */
   function hideStyleBuildings(hide: boolean) {
     for (const l of map.getStyle().layers) {
-      if (l.id === 'kf-buildings' || !('source-layer' in l) || l['source-layer'] !== 'building') continue;
+      if (l.id.startsWith('kf-') || !('source-layer' in l) || l['source-layer'] !== 'building') continue;
       map.setLayoutProperty(l.id, 'visibility', hide ? 'none' : 'visible');
     }
   }
@@ -93,12 +111,29 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
         const { h } = await res.json() as { h: number[] };
         batch.forEach((i, j) => cache.set(i.key, h[j] ?? 0));
       }
+      // Points every ~10 m along busy streets, to find the buildings that face them.
+      const busy = new Set<string>(), cell = (v: number) => Math.round(v * 4000);
+      for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' })) {
+        if (!BUSY.has(f.properties?.class)) continue;
+        const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
+        for (const ln of lines) for (let k = 1; k < ln.length; k++) {
+          const a = ln[k - 1], b = ln[k], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 111_000 / 10));
+          for (let j = 0; j <= n; j++) busy.add(`${cell(a[0] + ((b[0] - a[0]) * j) / n)},${cell(a[1] + ((b[1] - a[1]) * j) / n)}`);
+        }
+      }
+      const facesBusy = (p: [number, number]) => {
+        const cx = cell(p[0]), cy = cell(p[1]);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (busy.has(`${cx + dx},${cy + dy}`)) return true;
+        return false;
+      };
       const features: GeoJSON.Feature[] = near.map(i => {
         const hash = Math.abs(Math.round(i.centre[0] * 1e5) * 31 + Math.round(i.centre[1] * 1e5) * 17);
         const known = cache.get(i.key) ?? 0;
         // Google's measured height first, then OpenStreetMap's, then a typical one or two storeys.
         const h = Math.min(80, known >= 2.5 ? known : i.osmH > 3 && i.osmH !== 5 ? i.osmH : 3 + (hash % 3) * 0.6);
-        return { type: 'Feature', properties: { h: Math.round(h * 10) / 10, c: hash % 10 }, geometry: i.poly };
+        const shop = facesBusy(i.centre) ? 1 : 0;
+        const st = shop ? Math.min(h * 0.75, 2.7) : 0, b = shop ? Math.min(h, st + 0.6) : 0;   // shop front, then sign band
+        return { type: 'Feature', properties: { h: Math.round(h * 10) / 10, c: hash % 10, shop, st: Math.round(st * 10) / 10, b: Math.round(b * 10) / 10 }, geometry: i.poly };
       });
       ensureLayer();
       (map.getSource('kf-buildings') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
@@ -109,10 +144,15 @@ export function realBuildings(map: MLMap, api: string, hasHeights: boolean): Bui
   return {
     hasHeights,
     refresh,
-    setNight(n) { night = n; if (map.getLayer('kf-buildings')) map.setPaintProperty('kf-buildings', 'fill-extrusion-color', facadeExpr()); },
+    setNight(n) {
+      night = n;
+      if (map.getLayer('kf-buildings')) map.setPaintProperty('kf-buildings', 'fill-extrusion-color', facadeExpr());
+      if (map.getLayer('kf-shops')) map.setPaintProperty('kf-shops', 'fill-extrusion-color', shopExpr());
+      if (map.getLayer('kf-signs')) map.setPaintProperty('kf-signs', 'fill-extrusion-color', signExpr());
+    },
     setVisible(v) {
       visible = v;
-      if (map.getLayer('kf-buildings')) map.setLayoutProperty('kf-buildings', 'visibility', v ? 'visible' : 'none');
+      for (const id of ['kf-buildings', 'kf-shops', 'kf-signs']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
       if (!v) hideStyleBuildings(false); else void refresh(true);
     },
   };
