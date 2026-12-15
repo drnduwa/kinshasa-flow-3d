@@ -68,6 +68,14 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
   await auth.authStateReady();
 
   const profile = async (u: import('firebase/auth').User, extra?: Partial<User>): Promise<User> => {
+    // If Firestore refuses (rules not published yet), the member still gets in with the profile from sign-up.
+    try { return await storedProfile(u, extra); } catch (e) {
+      console.warn('Firestore profile unavailable', e);
+      return { id: u.uid, name: extra?.name ?? u.displayName ?? (u.email ?? 'Membre').split('@')[0], email: u.email ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car',
+        createdAt: Date.parse(u.metadata.creationTime ?? '') || Date.now() };
+    }
+  };
+  const storedProfile = async (u: import('firebase/auth').User, extra?: Partial<User>): Promise<User> => {
     const ref = F.doc(db, 'users', u.uid);
     const snap = await F.getDoc(ref);
     if (!snap.exists() || extra) {
