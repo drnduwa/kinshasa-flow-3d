@@ -298,8 +298,8 @@ function renderModes() {
 }
 function renderLegend() {
   $('#legend').style.bottom = '34px';
-  $('#legend').innerHTML = `<div class="row">${(['fluide', 'modere', 'bouchon', 'bloque'] as const).map(l => `<span><i style="background:${LV_COL[l]}"></i>${t(`lvl.${l}` as Key)}</span>`).join('')}</div>`
-    + `<div class="row src"><span><i class="s-mem"></i>${t('leg.members')}</span><span><i class="s-g"></i>${t('leg.google')}</span>${stats?.demoTraffic ? `<span><i class="s-demo"></i>${t('leg.demo')}</span>` : ''}</div>`;
+  $('#legend').innerHTML = `<div class="lrow">${(['fluide', 'modere', 'bouchon', 'bloque'] as const).map(l => `<span><i style="background:${LV_COL[l]}"></i>${t(`lvl.${l}` as Key)}</span>`).join('')}</div>`
+    + `<div class="lrow lsrc"><span><i class="s-mem"></i>${t('leg.members')}</span><span><i class="s-g"></i>${t('leg.google')}</span>${stats?.demoTraffic ? `<span><i class="s-demo"></i>${t('leg.demo')}</span>` : ''}</div>`;
   $('#locate').style.bottom = '84px';
 }
 
