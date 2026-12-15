@@ -28,10 +28,14 @@ map.on('style.load', () => {
   const filter: maplibregl.FilterSpecification = ['all', ['match', ['get', 'class'], demoColouredClasses, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
   // Sample street colours only in demonstration mode; real traffic (members' trips, Google) comes from /api/traffic.
   map.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', visibility: last?.demoTraffic ? 'visible' : 'none' },
-    paint: { 'line-color': demoLevelExpression(COL), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 13, 2.6, 16, 7] } });
+    paint: { 'line-color': demoLevelExpression(COL), 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 13, 2.6, 16, 7] } });
   map.addSource('live', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({ id: 'live', type: 'line', source: 'live', layout: { 'line-cap': 'round' },
-    paint: { 'line-color': ['match', ['get', 'level'], 'fluide', COL.fluide, 'modere', COL.modere, 'bouchon', COL.bouchon, COL.bloque], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 13, 3.2, 16, 8] } });
+  const lw: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 10, 1.5, 13, 3.2, 16, 8];
+  const lc: maplibregl.ExpressionSpecification = ['match', ['get', 'level'], 'fluide', COL.fluide, 'modere', COL.modere, 'bouchon', COL.bouchon, COL.bloque];
+  // Measured traffic covers the demonstration colours: Google's main roads dashed, members' trips solid and on top.
+  map.addLayer({ id: 'live-case', type: 'line', source: 'live', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0b1622', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 13, 5.5, 16, 12] } });
+  map.addLayer({ id: 'live-google', type: 'line', source: 'live', filter: ['==', ['get', 'source'], 'google'], paint: { 'line-color': lc, 'line-width': lw, 'line-dasharray': [2, 0.8] } });
+  map.addLayer({ id: 'live', type: 'line', source: 'live', filter: ['!=', ['get', 'source'], 'google'], layout: { 'line-cap': 'round' }, paint: { 'line-color': lc, 'line-width': lw } });
   map.addSource('pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'hot-halo', type: 'circle', source: 'pts', filter: ['==', ['get', 't'], 'hot'],
     paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'w'], 0, 10, 1, 34], 'circle-color': ['get', 'c'], 'circle-opacity': 0.22, 'circle-blur': 0.6 } });
@@ -95,9 +99,10 @@ async function refresh() {
     const h = (val(d, w) / max) * 128; return `<rect x="${k * bw + 6 + j * 11}" y="${140 - h}" width="9" height="${Math.max(1, h)}" rx="2" fill="${c}"/>`;
   }).join('') + `<text x="${k * bw + 8}" y="156" fill="#6b8199" font-size="10" font-family="Inter">${d.slice(8)}/${d.slice(5, 7)}</text>`).join('');
   $('#weekLeg').innerHTML = series.map(([, l, c]) => `<span style="margin-right:12px"><span class="dot" style="background:${c}"></span>${l}</span>`).join('');
-  $('#mode').textContent = s.demoTraffic ? 'Trafic de démonstration' : 'Trafic mesuré';
+  $('#mode').textContent = s.demoTraffic ? 'Trafic mesuré + démonstration' : 'Trafic mesuré';
   $('#note').textContent = 'L’indice de congestion et les points chauds sont des estimations tirées des heures de pointe habituelles de Kinshasa et des signalements, en attendant les mesures GPS des membres. '
-    + (s.demoTraffic ? 'Les couleurs des rues sont un trafic de démonstration. ' : 'Les rues colorées viennent des trajets des membres ; Google complète le trafic des itinéraires. Les autres rues n’ont pas encore de mesure. ') + 'Membres, signalements, messages et itinéraires sont les vrais chiffres de l’app.';
+    + 'Traits pleins : trajets des membres. Pointillés : grands axes mesurés par Google quelques fois par jour. '
+    + (s.demoTraffic ? 'Les rues fines et pâles sont un trafic de démonstration, là où rien n’est encore mesuré. ' : 'Les autres rues n’ont pas encore de mesure. ') + 'Membres, signalements, messages et itinéraires sont les vrais chiffres de l’app.';
   drawMap(s);
 }
 const tick = () => { $('#clock').textContent = 'Kinshasa ' + new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date()); };

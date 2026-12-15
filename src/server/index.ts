@@ -1,5 +1,6 @@
 /** Starts the API. Settings come from environment variables (see .env.example). */
 import { googleTraffic } from './google-traffic.ts';
+import { googleRoads } from './google-roads.ts';
 import { docCache, firestoreDocs, type DocStore } from './persist.ts';
 import { buildApp } from './app.ts';
 import { httpOsrm } from './osrm.ts';
@@ -62,12 +63,22 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   try { docs = await firestoreDocs(process.env.FIREBASE_SERVICE_ACCOUNT); }
   catch (e) { console.error('Traffic data stays on this server only:', (e as Error).message); }
 }
+// Of those calls, GOOGLE_TRAFFIC_ROADS_DAILY (default 18: 6 main roads, 3 times a day) colour the main roads on the map;
+// the rest (12) serve members' routes. Set it to 0 to keep every call for routes.
+const roadsDaily = Number(process.env.GOOGLE_TRAFFIC_ROADS_DAILY ?? 18);
 const google = process.env.GOOGLE_TRAFFIC_KEY ? googleTraffic({ key: process.env.GOOGLE_TRAFFIC_KEY,
-  dailyMax: Number(process.env.GOOGLE_TRAFFIC_DAILY_MAX) || 30, log: m => console.warn(m), shared: docs ? docCache(docs) : null }) : null;
-console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}`);
+  dailyMax: Number(process.env.GOOGLE_TRAFFIC_DAILY_MAX) || 30, roadsMax: Number.isFinite(roadsDaily) ? roadsDaily : 18,
+  log: m => console.warn(m), shared: docs ? docCache(docs) : null }) : null;
+const roads = google && roadsDaily > 0 ? googleRoads({ google, docs, log: m => console.warn(m) }) : null;
+console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}${roads ? `, Google main roads (${roadsDaily} calls a day)` : ''}`);
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
-  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, docs });
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, docs });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
+if (roads) {
+  // First look 20 s after start (after Firestore has loaded), then every 15 minutes; a round runs once per window.
+  setTimeout(() => void roads.tick(Date.now()).catch(e => console.warn(`Google main roads: ${(e as Error).message}`)), 20_000).unref();
+  setInterval(() => void roads.tick(Date.now()).catch(() => {}), 15 * 60_000).unref();
+}
 if (app.persistence) {
   try { const r = await app.persistence.load(Date.now()); console.warn(`Traffic data loaded from Firestore: ${r.hours} segment-hours, ${r.segments} segments, ${r.reports} reports, ${r.days} days of counters`); }
   catch (e) { console.error('Loading saved traffic data failed:', (e as Error).message); }

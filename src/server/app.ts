@@ -17,7 +17,8 @@ import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
 import { identity, type Caller } from './identity.ts';
 import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
-import { googleLookup, type GoogleTraffic } from './google-traffic.ts';
+import { googleLookup, type GoogleStretch, type GoogleTraffic } from './google-traffic.ts';
+import { roadFeatures, type GoogleRoads } from './google-roads.ts';
 import { Persistence, type DocStore } from './persist.ts';
 import { docsMedia, parseMedia, sqliteMedia, type MediaFile } from './media.ts';
 import { hourOfWeek } from './geo.ts';
@@ -26,7 +27,7 @@ import { findDestination, geminiAnswer, localAnswer, nearestPlace, type Assistan
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -47,7 +48,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, docs = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, docs = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -84,7 +85,9 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
   app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic,
-    sources: { trips: true, reports: true, google: !!google?.status(now()).on } }));
+    sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads } }));
+  /** Google's answer for a trip plus the main roads it sampled lately (free: already paid for). */
+  const recentRoads = (t: number): GoogleStretch[] => { const sn = roads?.snapshot(); return sn && t - sn.at < 8 * 3_600_000 ? sn.stretches : []; };
 
   /** Heights (m) for building centres sent by the map: { pts: [[lng, lat], ...] } → { h: [...] }. */
   app.post<{ Body: { pts?: unknown } }>('/api/heights', async (req, reply) => {
@@ -118,7 +121,9 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const box = parseBox(req.query.bbox);
     if (!box) return reply.code(400).send({ error: 'bbox' });
     reply.header('cache-control', demo ? 'no-store' : 'public, max-age=30');
-    return toGeoJSON(streetStates(store, box, now(), demo));
+    // Google's main roads first, members' trips after, so the map draws members' data on top.
+    const fc = toGeoJSON(streetStates(store, box, now(), demo));
+    return { ...fc, features: [...roadFeatures(roads?.snapshot() ?? null, box, now()), ...fc.features] };
   });
 
   app.get<{ Querystring: { from?: string; to?: string; mode?: string } }>('/api/route', async (req, reply) => {
@@ -137,7 +142,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
     community.count('route', now());
     // Google traffic, when it is set up, fills the streets members' trips don't cover right now (not for walking).
-    const g = mode !== 'foot' && google ? googleLookup(await google.along(from, to, now())) : null;
+    const g = mode !== 'foot' && google ? googleLookup([...recentRoads(now()), ...(await google.along(from, to, now()) ?? [])]) : null;
     const routes = res.routes.map(r => withReports(serveRoute(store, r, now(), demo, mode, footRouted, g))).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
     return { routes, mode, footRouted, balance: paid.balance, cost: paid.caller ? TOKENS.cost.route : 0 };
   });
@@ -457,7 +462,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       const mode: Mode = req.body?.mode === 'moto' || req.body?.mode === 'foot' ? req.body.mode : 'car';
       const res = mode === 'foot' && osrmFoot ? await osrmFoot.route([at.lat, at.lng], [dest.lat, dest.lng]) : await osrm.route([at.lat, at.lng], [dest.lat, dest.lng]);
       if (res.code === 'Ok' && res.routes?.length) {
-        const g = mode !== 'foot' && google ? googleLookup(await google.along([at.lat, at.lng], [dest.lat, dest.lng], t)) : null;
+        const g = mode !== 'foot' && google ? googleLookup([...recentRoads(t), ...(await google.along([at.lat, at.lng], [dest.lat, dest.lng], t) ?? [])]) : null;
         const r = serveRoute(store, res.routes[0], t, demo, mode, mode === 'foot' && !!osrmFoot, g);
         ctx.route = { to: dest.name, minutes: Math.round(r.trafficDurationS / 60), delayMin: Math.max(0, Math.round((r.trafficDurationS - r.durationS) / 60)),
           km: Math.round(r.distanceM / 100) / 10, jams: r.spans.filter(x => x.level === 'bouchon' || x.level === 'bloque').length };

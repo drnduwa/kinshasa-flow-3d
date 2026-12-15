@@ -51,7 +51,7 @@ test('Google is off without a key, asks for traffic on the route, caches nearby 
   await g.along([-4.34, 15.30], [-4.33, 15.31], T0);
   assert.equal(await g.along([-4.35, 15.30], [-4.33, 15.31], T0), null, 'third new trip of the day is over the cap');
   assert.equal(calls.length, 2);
-  assert.deepEqual(g.status(T0), { on: true, usedToday: 2, dailyMax: 2 });
+  assert.deepEqual(g.status(T0), { on: true, usedToday: 2, dailyMax: 2, roadsUsed: 0, roadsMax: 0 });
   await g.along([-4.35, 15.30], [-4.33, 15.31], T0 + 86_400_000);
   assert.equal(calls.length, 3, 'the cap starts again the next day');
 });

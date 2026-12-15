@@ -9,9 +9,11 @@ import type { Level } from '../shared/traffic.ts';
 export interface GoogleStretch { coords: Array<[number, number]>; level: Level }
 export interface GoogleTraffic {
   /** Traffic along Google's own route from `from` to `to` ([lat, lng]); null when off, capped or failed. */
-  along(from: [number, number], to: [number, number], nowMs: number): Promise<GoogleStretch[] | null>;
-  status(nowMs: number): { on: boolean; usedToday: number; dailyMax: number };
+  along(from: [number, number], to: [number, number], nowMs: number, pool?: Pool): Promise<GoogleStretch[] | null>;
+  status(nowMs: number): { on: boolean; usedToday: number; dailyMax: number; roadsUsed: number; roadsMax: number };
 }
+/** Which share of the daily calls a request uses: members' routes, or the main roads coloured on the map. */
+export type Pool = 'routes' | 'roads';
 
 const LEVEL: Record<string, Level> = { NORMAL: 'fluide', SLOW: 'modere', TRAFFIC_JAM: 'bouchon' };
 
@@ -33,15 +35,17 @@ export function decodePolyline(s: string): Array<[number, number]> {
 
 /** A cache shared across restarts (Firestore), checked before Google is called. */
 export interface SharedCache { get<T>(key: string, now: number): Promise<T | null>; set(key: string, v: unknown, now: number): Promise<void> }
-interface Opts { key?: string; dailyMax?: number; fetch?: typeof fetch; timeoutMs?: number; cacheMs?: number; log?: (m: string) => void; shared?: SharedCache | null }
+interface Opts { key?: string; dailyMax?: number; roadsMax?: number; fetch?: typeof fetch; timeoutMs?: number; cacheMs?: number; log?: (m: string) => void; shared?: SharedCache | null }
 
-export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs = 4000, cacheMs = 15 * 60_000, log = () => {}, shared = null }: Opts): GoogleTraffic {
+export function googleTraffic({ key, dailyMax = 30, roadsMax = 0, fetch: f = fetch, timeoutMs = 4000, cacheMs = 15 * 60_000, log = () => {}, shared = null }: Opts): GoogleTraffic {
   const cache = new Map<string, { at: number; v: GoogleStretch[] }>();
-  let day = '', used = 0;
+  let day = '', used = 0, roads = 0;
   const today = (t: number) => new Date(t + 3_600_000).toISOString().slice(0, 10);   // Kinshasa day
+  const roll = (t: number) => { if (today(t) !== day) { day = today(t); used = 0; roads = 0; } };
+  roadsMax = Math.max(0, Math.min(roadsMax, dailyMax));
   return {
-    status(t) { if (today(t) !== day) { day = today(t); used = 0; } return { on: !!key, usedToday: used, dailyMax }; },
-    async along(from, to, t) {
+    status(t) { roll(t); return { on: !!key, usedToday: used, dailyMax, roadsUsed: roads, roadsMax }; },
+    async along(from, to, t, pool = 'routes') {
       if (!key) return null;
       // Trips that start and end within about 300 m share one answer for 15 minutes, also across restarts.
       const ck = [...from, ...to].map(n => n.toFixed(3)).join(',');
@@ -49,9 +53,11 @@ export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs 
       if (hit && t - hit.at < cacheMs) return hit.v;
       const kept = shared ? await shared.get<GoogleStretch[]>(ck, t).catch(() => null) : null;
       if (kept) { cache.set(ck, { at: t, v: kept }); return kept; }
-      if (today(t) !== day) { day = today(t); used = 0; }
+      roll(t);
+      // Members' routes may use what the main roads don't reserve; the main roads use only their share.
       if (used >= dailyMax) return null;
-      used++;
+      if (pool === 'roads' ? roads >= roadsMax : used - roads >= dailyMax - roadsMax) return null;
+      used++; if (pool === 'roads') roads++;
       try {
         const res = await f('https://routes.googleapis.com/directions/v2:computeRoutes', {
           method: 'POST',

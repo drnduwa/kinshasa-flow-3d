@@ -193,7 +193,7 @@ function renderHome() {
     : `<div class="card row muted small">${t('feed.none')}</div>`;
   for (const b of $('#feed').querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => { const [x, y] = b.dataset.go!.split(',').map(Number); go('map'); map?.flyTo({ center: [x, y], zoom: 15 }); };
   $('#demoNote').hidden = !stats.demoTraffic;
-  applyDemo();
+  applyDemo(); renderLegend();
 }
 /** Sample street colours only when the server runs demonstration traffic; otherwise the map shows real data alone. */
 function applyDemo() {
@@ -219,10 +219,16 @@ function openMap() {
     m.addLayer({ id: 'kf-glow', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.18, 'line-width': w(3), 'line-blur': 4 } });
     m.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
-      paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.95, 'line-width': w(1) } });
+      paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.6, 'line-width': w(1) } });
     m.addSource('traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    m.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', layout: { 'line-cap': 'round' },
-      paint: { 'line-color': ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, LV_COL.bloque], 'line-width': w(1.4) } });
+    // Measured traffic sits above the demonstration colours: a dark edge hides the demo line under it, Google is dashed,
+    // and members' trips are drawn last so they win where both exist.
+    const lvCol: maplibregl.ExpressionSpecification = ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, LV_COL.bloque];
+    m.addLayer({ id: 'traffic-case', type: 'line', source: 'traffic', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b1622', 'line-width': w(2.4) } });
+    m.addLayer({ id: 'traffic-google', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'google'], layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': lvCol, 'line-width': w(1.4), 'line-dasharray': [2, 0.8] } });
+    m.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', filter: ['!=', ['get', 'source'], 'google'], layout: { 'line-cap': 'round' },
+      paint: { 'line-color': lvCol, 'line-width': w(1.4) } });
     m.addSource('routes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     m.addLayer({ id: 'alts', type: 'line', source: 'routes', filter: ['==', ['get', 'main'], false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#64748b', 'line-width': w(2.2), 'line-opacity': 0.85 } });
     m.addLayer({ id: 'route-case', type: 'line', source: 'routes', filter: ['==', ['get', 'main'], true], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#facc15', 'line-width': w(3.6) } });
@@ -292,7 +298,8 @@ function renderModes() {
 }
 function renderLegend() {
   $('#legend').style.bottom = '34px';
-  $('#legend').innerHTML = (['fluide', 'modere', 'bouchon', 'bloque'] as const).map(l => `<span><i style="background:${LV_COL[l]}"></i>${t(`lvl.${l}` as Key)}</span>`).join('');
+  $('#legend').innerHTML = `<div class="row">${(['fluide', 'modere', 'bouchon', 'bloque'] as const).map(l => `<span><i style="background:${LV_COL[l]}"></i>${t(`lvl.${l}` as Key)}</span>`).join('')}</div>`
+    + `<div class="row src"><span><i class="s-mem"></i>${t('leg.members')}</span><span><i class="s-g"></i>${t('leg.google')}</span>${stats?.demoTraffic ? `<span><i class="s-demo"></i>${t('leg.demo')}</span>` : ''}</div>`;
   $('#locate').style.bottom = '84px';
 }
 
