@@ -1,4 +1,5 @@
 /** Starts the API. Settings come from environment variables (see .env.example). */
+import { googleTraffic } from './google-traffic.ts';
 import { buildApp } from './app.ts';
 import { httpOsrm } from './osrm.ts';
 import { existsSync } from 'node:fs';
@@ -52,7 +53,12 @@ if (payments.live && (wallet?.kind !== 'firestore' || !process.env.OPTGATEWAY_WE
   payments = testProvider;
 }
 console.warn(`Payments: ${payments.id}${payments.live ? ' (LIVE)' : ' (test)'}`);
+// Google traffic: an optional extra source beside members' trips and reports. Off unless GOOGLE_TRAFFIC_KEY is set (a server key
+// limited to the Routes API). GOOGLE_TRAFFIC_DAILY_MAX caps Google calls a day; 30 keeps a month under Google's 1,000 free calls.
+const google = process.env.GOOGLE_TRAFFIC_KEY ? googleTraffic({ key: process.env.GOOGLE_TRAFFIC_KEY,
+  dailyMax: Number(process.env.GOOGLE_TRAFFIC_DAILY_MAX) || 30, log: m => console.warn(m) }) : null;
+console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}`);
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
-  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '' });
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 await app.listen({ port, host: '0.0.0.0' });

@@ -107,26 +107,40 @@ const WALK_MS = 1.3;
  * Time and traffic along one OSRM route for a car, a moto or someone walking.
  * Walking time ignores traffic (the route comes from a foot router when one is set); the colours stay for information.
  */
-export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: DemoTraffic, mode: Mode = 'car', footRouted = false): ServedRoute {
+/** Google traffic levels as a share of the street's free-flow speed (the middle of each band in THRESHOLDS). */
+const GOOGLE_RATIO: Record<Level, number> = { fluide: 1, modere: 0.55, bouchon: 0.27, bloque: 0.1 };
+
+export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: DemoTraffic, mode: Mode = 'car', footRouted = false,
+  google?: ((p: [number, number]) => Level | null) | null): ServedRoute {
   const box = boxOf(r.geometry.coordinates);
-  const known = new Map<string, { speed: number; level: Level; source: Source }>();
+  const known = new Map<string, { speed: number; level: Level; source: Source; demo?: boolean }>();
   for (const s of streetStates(store, box, nowMs)) known.set(s.seg, { speed: s.speedKmh, level: s.level, source: s.source });
   if (demo) for (const leg of r.legs) leg.annotation?.nodes.forEach((n, k, all) => {
     const key = `${n}-${all[k + 1]}`, d = demo.get(key, nowMs);
-    if (d && !known.has(key)) known.set(key, { speed: d.speedKmh, level: d.level, source: d.source });
+    if (d && !known.has(key)) known.set(key, { speed: d.speedKmh, level: d.level, source: d.source, demo: true });
   });
 
-  let along = 0, trafficS = 0;
+  let along = 0, trafficS = 0, gi = 0;
   const spans: RouteSpan[] = [];
+  const by = { live: 0, usual: 0, google: 0, sample: 0 };
+  const pts = r.geometry.coordinates;
   for (const leg of r.legs) {
     const a = leg.annotation;
     if (!a) { trafficS += mode === 'foot' && !footRouted ? leg.distance / WALK_MS : leg.duration; along += leg.distance; continue; }
-    for (let k = 0; k < a.distance.length; k++) {
-      const d = a.distance[k], k1 = known.get(`${a.nodes[k]}-${a.nodes[k + 1]}`);
+    for (let k = 0; k < a.distance.length; k++, gi++) {
+      const d = a.distance[k];
+      let k1 = known.get(`${a.nodes[k]}-${a.nodes[k + 1]}`);
+      // Members' trips right now come first; Google fills what they don't cover now, ahead of past days' speeds.
+      if (google && (!k1 || k1.source === 'usual' || k1.demo) && pts[gi + 1]) {
+        const p = pts[gi], q = pts[gi + 1], lv = google([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+        const free = a.duration[k] > 0 ? d / a.duration[k] * 3.6 : 0;
+        if (lv && free > 0) k1 = { speed: free * GOOGLE_RATIO[lv], level: lv, source: 'google' };
+      }
       if (mode === 'foot') trafficS += footRouted ? a.duration[k] : d / WALK_MS;
       else if (mode === 'moto') trafficS += k1 && k1.speed > 0 ? d / (Math.max(k1.speed, MOTO_MIN_KMH[k1.level]) / 3.6) : a.duration[k] * 0.9;
       else trafficS += k1 && k1.speed > 0 ? d / (k1.speed / 3.6) : a.duration[k];
       if (k1) {
+        by[k1.demo ? 'sample' : k1.source] += d;
         const lastSpan = spans.at(-1);
         if (lastSpan && lastSpan.level === k1.level && lastSpan.source === k1.source && Math.abs(lastSpan.toM - along) < 1) lastSpan.toM = along + d;
         else spans.push({ fromM: along, toM: along + d, level: k1.level, source: k1.source });
@@ -144,5 +158,6 @@ export function serveRoute(store: Store, r: OsrmMatching, nowMs: number, demo?: 
     coords: r.geometry.coordinates,
     steps,
     spans: spans.map(s => ({ ...s, fromM: Math.round(s.fromM), toM: Math.round(s.toM) })),
+    sources: { live: Math.round(by.live), usual: Math.round(by.usual), google: Math.round(by.google), sample: Math.round(by.sample), reports: 0 },
   };
 }

@@ -340,6 +340,18 @@ async function routeTo(dest: [number, number], name: string) {
   };
   draw();
 }
+/** Where the chosen route's traffic comes from: members' trips, their street reports, and Google when it is set up. */
+function sourcesLine(r: ServedRoute) {
+  const s = r.sources; if (!s) return '';
+  const total = Math.max(1, r.distanceM), pct = (m: number) => Math.round(m / total * 100);
+  const parts: string[] = [];
+  if (s.live) parts.push(`<span><i style="background:#38bdf8"></i>${t('src.live')} ${pct(s.live)} %</span>`);
+  if (s.usual) parts.push(`<span><i style="background:#a78bfa"></i>${t('src.usual')} ${pct(s.usual)} %</span>`);
+  if (s.google) parts.push(`<span><i style="background:#94a3b8"></i>${t('src.google')} ${pct(s.google)} %</span>`);
+  if (s.sample) parts.push(`<span><i style="background:#475569"></i>${t('src.sample')} ${pct(s.sample)} %</span>`);
+  if (s.reports) parts.push(`<span><i style="background:#f59e0b"></i>${t('src.reports', { n: s.reports })}</span>`);
+  return `<div class="srcs small muted">${parts.length ? `<b>${t('src.title')} :</b> ${parts.join('')}` : t('src.none')}</div>`;
+}
 function pickRoute(i: number) {
   picked = i;
   (map!.getSource('routes') as GeoJSONSource).setData({ type: 'FeatureCollection', features: routes.map((r, k) => ({ type: 'Feature', properties: { main: k === i, i: k }, geometry: { type: 'LineString', coordinates: r.coords } })) });
@@ -354,6 +366,7 @@ function pickRoute(i: number) {
       <div style="flex:1"><div style="display:flex;gap:6px;align-items:center"><b>${(x.distanceM / 1000).toFixed(1)} km</b>${k === 0 ? `<span class="badge">${t('fastest')}</span>` : ''}</div>
       <div class="small muted">${delay ? t('delay', { n: delay }) : t('nodelay')}</div><div class="spans">${bar}</div></div></button>`;
   }).join('');
+  $('#rList').insertAdjacentHTML('beforeend', sourcesLine(r));
   for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
   $<HTMLAnchorElement>('#r3d').href = '/';
 }

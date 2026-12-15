@@ -1,6 +1,7 @@
 /** Traffic levels shared by the server and the app. */
 export type Level = 'fluide' | 'modere' | 'bouchon' | 'bloque';
-export type Source = 'live' | 'usual';
+/** Where a street's state comes from: members' trips now ('live'), members' trips at this hour on past days ('usual'), or Google's traffic ('google'). */
+export type Source = 'live' | 'usual' | 'google';
 export type Vehicle = 'car' | 'moto';
 
 export const LEVELS: Record<Level, { label: string; color: string }> = {
@@ -43,6 +44,8 @@ export interface ServedRoute {
   coords: Array<[number, number]>; // [lng, lat]
   steps: RouteStep[];
   spans: RouteSpan[];      // stretches with known traffic, along the route
+  /** Metres of the route whose state came from each source ('sample' = demonstration traffic, not measured), and street reports along it. */
+  sources?: { live: number; usual: number; google: number; sample: number; reports: number };
 }
 
 // ───────── Sample street traffic for DEMO_TRAFFIC (same rule on the map, in the sample cars and in street reports) ─────────

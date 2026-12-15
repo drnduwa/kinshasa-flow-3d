@@ -17,10 +17,11 @@ import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
 import { identity, type Caller } from './identity.ts';
 import { maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
+import { googleLookup, type GoogleTraffic } from './google-traffic.ts';
 import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -41,7 +42,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '' }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -72,7 +73,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
-  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic }));
+  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic,
+    sources: { trips: true, reports: true, google: !!google?.status(now()).on } }));
 
   /** Heights (m) for building centres sent by the map: { pts: [[lng, lat], ...] } → { h: [...] }. */
   app.post<{ Body: { pts?: unknown } }>('/api/heights', async (req, reply) => {
@@ -124,9 +126,29 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (res.code !== 'Ok' || !res.routes?.length) { await refund(); return reply.code(404).send({ error: 'no route' }); }
     if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
     community.count('route', now());
-    const routes = res.routes.map(r => serveRoute(store, r, now(), demo, mode, footRouted)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
+    // Google traffic, when it is set up, fills the streets members' trips don't cover right now (not for walking).
+    const g = mode !== 'foot' && google ? googleLookup(await google.along(from, to, now())) : null;
+    const routes = res.routes.map(r => withReports(serveRoute(store, r, now(), demo, mode, footRouted, g))).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
     return { routes, mode, footRouted, balance: paid.balance, cost: paid.caller ? TOKENS.cost.route : 0 };
   });
+
+  /** Count members' street reports within about 80 m of the route. */
+  function withReports<R extends { coords: Array<[number, number]>; sources?: { reports: number } }>(r: R): R {
+    if (!r.sources || !r.coords.length) return r;
+    let w = 180, s = 90, e = -180, n = -90;
+    for (const [x, y] of r.coords) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
+    const near = incidents.inBox({ w: w - 0.001, s: s - 0.001, e: e + 0.001, n: n + 0.001 }, now()).filter(i => {
+      const kx = 111_320 * Math.cos(i.lat * Math.PI / 180), ky = 110_540;
+      return r.coords.some(([x, y], k) => {
+        const q = r.coords[k + 1] ?? [x, y];
+        const ax = (x - i.lng) * kx, ay = (y - i.lat) * ky, dx = (q[0] - x) * kx, dy = (q[1] - y) * ky, L = dx * dx + dy * dy;
+        const u = L > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+        return Math.hypot(ax + u * dx, ay + u * dy) < 80;
+      });
+    });
+    r.sources.reports = near.length;
+    return r;
+  }
 
   // ───────── Street reports from drivers ─────────
   app.get<{ Querystring: { bbox?: string } }>('/api/incidents', async (req, reply) => {
@@ -370,7 +392,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       const mode: Mode = req.body?.mode === 'moto' || req.body?.mode === 'foot' ? req.body.mode : 'car';
       const res = mode === 'foot' && osrmFoot ? await osrmFoot.route([at.lat, at.lng], [dest.lat, dest.lng]) : await osrm.route([at.lat, at.lng], [dest.lat, dest.lng]);
       if (res.code === 'Ok' && res.routes?.length) {
-        const r = serveRoute(store, res.routes[0], t, demo, mode, mode === 'foot' && !!osrmFoot);
+        const g = mode !== 'foot' && google ? googleLookup(await google.along([at.lat, at.lng], [dest.lat, dest.lng], t)) : null;
+        const r = serveRoute(store, res.routes[0], t, demo, mode, mode === 'foot' && !!osrmFoot, g);
         ctx.route = { to: dest.name, minutes: Math.round(r.trafficDurationS / 60), delayMin: Math.max(0, Math.round((r.trafficDurationS - r.durationS) / 60)),
           km: Math.round(r.distanceM / 100) / 10, jams: r.spans.filter(x => x.level === 'bouchon' || x.level === 'bloque').length };
         route = dest;
