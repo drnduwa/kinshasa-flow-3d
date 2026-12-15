@@ -20,7 +20,7 @@ services:
       - key: GEOCODER_URL
         value: https://nominatim.openstreetmap.org
       - key: DEMO_TRAFFIC
-        value: "1"
+        value: "0"
       - key: DB_FILE
         value: /tmp/traffic.db
       - key: PROBE_SALT
