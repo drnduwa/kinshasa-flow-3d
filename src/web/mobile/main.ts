@@ -193,6 +193,13 @@ function renderHome() {
     : `<div class="card row muted small">${t('feed.none')}</div>`;
   for (const b of $('#feed').querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => { const [x, y] = b.dataset.go!.split(',').map(Number); go('map'); map?.flyTo({ center: [x, y], zoom: 15 }); };
   $('#demoNote').hidden = !stats.demoTraffic;
+  applyDemo();
+}
+/** Sample street colours only when the server runs demonstration traffic; otherwise the map shows real data alone. */
+function applyDemo() {
+  if (!map?.getLayer('kf-streets')) return;
+  const v = stats?.demoTraffic ? 'visible' : 'none';
+  map.setLayoutProperty('kf-streets', 'visibility', v); map.setLayoutProperty('kf-glow', 'visibility', v);
 }
 
 // ───────── Map ─────────
@@ -208,9 +215,10 @@ function openMap() {
     for (const l of m.getStyle().layers ?? []) if (l.type === 'line' && (l as { source?: string }).source === 'openmaptiles' && /road|highway|transportation/.test(l.id)) m.setPaintProperty(l.id, 'line-opacity', 0.35);
     const filter: maplibregl.FilterSpecification = ['all', ['match', ['get', 'class'], demoColouredClasses, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
     const w = (k: number): maplibregl.ExpressionSpecification => ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1.2 * k, 13, 2.6 * k, 16, 8 * k, 19, 22 * k];
-    m.addLayer({ id: 'kf-glow', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    const vis = stats?.demoTraffic ? 'visible' : 'none';
+    m.addLayer({ id: 'kf-glow', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.18, 'line-width': w(3), 'line-blur': 4 } });
-    m.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    m.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.95, 'line-width': w(1) } });
     m.addSource('traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     m.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', layout: { 'line-cap': 'round' },
@@ -221,7 +229,7 @@ function openMap() {
     m.addSource('spans', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     m.addLayer({ id: 'route', type: 'line', source: 'spans', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, 'bloque', LV_COL.bloque, '#38bdf8'], 'line-width': w(2.2) } });
-    applyForecast(); void loadIncidents(); void loadTraffic();
+    applyForecast(); applyDemo(); void loadIncidents(); void loadTraffic();
   });
   map.on('moveend', () => { void loadIncidents(); void loadTraffic(); });
   map.on('click', 'alts', e => { const i = Number(e.features?.[0]?.properties?.i); if (Number.isFinite(i)) pickRoute(i); });

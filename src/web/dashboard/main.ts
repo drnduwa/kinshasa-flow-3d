@@ -26,8 +26,12 @@ const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfre
 map.on('style.load', () => {
   for (const l of map.getStyle().layers ?? []) if (l.type === 'line' && (l as { source?: string }).source === 'openmaptiles' && /road|highway|transportation/.test(l.id)) map.setPaintProperty(l.id, 'line-opacity', 0.3);
   const filter: maplibregl.FilterSpecification = ['all', ['match', ['get', 'class'], demoColouredClasses, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
-  map.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round' },
+  // Sample street colours only in demonstration mode; real traffic (members' trips, Google) comes from /api/traffic.
+  map.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', visibility: last?.demoTraffic ? 'visible' : 'none' },
     paint: { 'line-color': demoLevelExpression(COL), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 13, 2.6, 16, 7] } });
+  map.addSource('live', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'live', type: 'line', source: 'live', layout: { 'line-cap': 'round' },
+    paint: { 'line-color': ['match', ['get', 'level'], 'fluide', COL.fluide, 'modere', COL.modere, 'bouchon', COL.bouchon, COL.bloque], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 13, 3.2, 16, 8] } });
   map.addSource('pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'hot-halo', type: 'circle', source: 'pts', filter: ['==', ['get', 't'], 'hot'],
     paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'w'], 0, 10, 1, 34], 'circle-color': ['get', 'c'], 'circle-opacity': 0.22, 'circle-blur': 0.6 } });
@@ -42,6 +46,8 @@ $('#leg').innerHTML = (Object.keys(COL) as Level[]).map(l => `<span><i style="ba
 let last: Stats | null = null;
 function drawMap(s: Stats) {
   const src = map.getSource('pts') as GeoJSONSource | undefined; if (!src) return;
+  map.setLayoutProperty('kf-streets', 'visibility', s.demoTraffic ? 'visible' : 'none');
+  void fetch('/api/traffic?bbox=15.15,-4.55,15.55,-4.25').then(r => r.json()).then(fc => (map.getSource('live') as GeoJSONSource | undefined)?.setData(fc)).catch(() => {});
   src.setData({ type: 'FeatureCollection', features: [
     ...s.hotspots.map(h => ({ type: 'Feature' as const, properties: { t: 'hot', c: COL[h.level], w: 1 - h.ratio, name: h.name.replace(/\s*\(.*\)/, '') }, geometry: { type: 'Point' as const, coordinates: [h.lng, h.lat] } })),
     ...s.reports.latest.map(i => ({ type: 'Feature' as const, properties: { t: 'inc' }, geometry: { type: 'Point' as const, coordinates: [i.lng, i.lat] } })),
@@ -91,7 +97,7 @@ async function refresh() {
   $('#weekLeg').innerHTML = series.map(([, l, c]) => `<span style="margin-right:12px"><span class="dot" style="background:${c}"></span>${l}</span>`).join('');
   $('#mode').textContent = s.demoTraffic ? 'Trafic de démonstration' : 'Trafic mesuré';
   $('#note').textContent = 'L’indice de congestion et les points chauds sont des estimations tirées des heures de pointe habituelles de Kinshasa et des signalements, en attendant les mesures GPS des membres. '
-    + (s.demoTraffic ? 'Les couleurs des rues sont un trafic de démonstration. ' : '') + 'Membres, signalements, messages et itinéraires sont les vrais chiffres de l’app.';
+    + (s.demoTraffic ? 'Les couleurs des rues sont un trafic de démonstration. ' : 'Les rues colorées viennent des trajets des membres ; Google complète le trafic des itinéraires. Les autres rues n’ont pas encore de mesure. ') + 'Membres, signalements, messages et itinéraires sont les vrais chiffres de l’app.';
   drawMap(s);
 }
 const tick = () => { $('#clock').textContent = 'Kinshasa ' + new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date()); };
