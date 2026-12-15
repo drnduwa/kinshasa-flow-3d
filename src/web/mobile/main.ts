@@ -12,6 +12,8 @@ import { forecastLevel } from '../../shared/forecast.ts';
 import { AuthError, pickBackend, type Backend, type ChatMessage, type User } from './backend.ts';
 import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
 import { showWelcome, WORDMARK } from './welcome.ts';
+import { aiPanel } from './ai.ts';
+import { walletUi } from './wallet.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -56,6 +58,21 @@ const ago = (ms: number) => { const m = Math.max(1, Math.round((Date.now() - ms)
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || 'K';
 const isGuest = () => localStorage.getItem('kf-guest') === '1';
 
+// ───────── Tokens and the AI assistant ─────────
+let balance: number | null = null;
+function setBalance(n: number | null) {
+  balance = n;
+  $('#hWal').hidden = n === null; $('#hBal').textContent = String(n ?? '–'); $('#mBal').textContent = String(n ?? '–');
+}
+function askSignin() { toast(t('wal.signin')); setTimeout(() => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); }, 1200); }
+const wallet = walletUi({ lang: getLang, auth: () => backend.auth(), onBalance: setBalance, toast, signedIn: () => !!user, needSignin: askSignin });
+const ai = aiPanel({ lang: getLang, auth: () => backend.auth(), pos: () => (myPos && inKin(myPos) ? myPos : null), mode: () => travel, signedIn: () => !!user,
+  onRoute: (pos, name) => { go('map'); void routeTo(pos, name); }, onBalance: setBalance, needTokens: () => void wallet.empty(), needSignin: askSignin });
+$('#aiCard').onclick = () => ai.open();
+$('#aiFab').onclick = () => ai.open();
+$('#hWal').onclick = () => void wallet.open();
+$('#mWallet').onclick = () => void wallet.open();
+
 // ───────── Sign-up and sign-in ─────────
 let authMode: 'up' | 'in' = 'up', vehicle = 'car';
 function renderVehicles() {
@@ -98,7 +115,7 @@ function welcome() {
 }
 $('#authBack').onclick = () => welcome();
 function showAuth() { $('#welcome').hidden = true; $('#auth').hidden = false; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true; setAuthMode(authMode); }
-function enterApp() { $('#welcome').hidden = true; $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); }
+function enterApp() { $('#welcome').hidden = true; $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); if (user) void wallet.load(); else setBalance(null); }
 
 // ───────── Bottom menu ─────────
 type Tab = 'home' | 'map' | 'chat' | 'me';
@@ -295,9 +312,12 @@ async function routeTo(dest: [number, number], name: string) {
   const from = myPos && inKin(myPos) ? myPos : GOMBE;
   $('#routeSheet').hidden = false; $('#rTitle').textContent = name; $('#rList').innerHTML = `<p class="muted">${t('loading')}</p>`;
   try {
-    const r = await fetch(`/api/route?from=${from[1]},${from[0]}&to=${dest[1]},${dest[0]}&mode=${travel}`);
+    const r = await fetch(`/api/route?from=${from[1]},${from[0]}&to=${dest[1]},${dest[0]}&mode=${travel}`, { headers: await backend.auth() });
+    if (r.status === 402) { $('#routeSheet').hidden = true; void wallet.empty(); return; }
+    if (r.status === 401) { $('#routeSheet').hidden = true; askSignin(); return; }
     if (!r.ok) throw new Error(String(r.status));
-    routes = (await r.json()).routes as ServedRoute[];
+    const j = await r.json(); routes = j.routes as ServedRoute[];
+    if (typeof j.balance === 'number') setBalance(j.balance);
   } catch { $('#rList').innerHTML = `<p class="muted">${t('err.route')}</p>`; return; }
   const draw = () => {
     if (!map!.getSource('routes')) { map!.once('style.load', draw); return; }
@@ -340,9 +360,10 @@ async function sendReport(kind: string) {
   const at = myPos && inKin(myPos) ? myPos : map ? (map.getCenter().toArray() as [number, number]) : GOMBE;
   $('#rep').hidden = true;
   try {
-    const r = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, lat: at[1], lng: at[0] }) });
+    const r = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ kind, lat: at[1], lng: at[0] }) });
     if (!r.ok) throw new Error();
-    toast(t('rep.sent')); void loadStats(); if (map) { void loadIncidents(); map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) }); }
+    const j = await r.json(); if (typeof j.balance === 'number') setBalance(j.balance);
+    toast(j.earned ? `${t('rep.sent')} +${j.earned} 🪙` : t('rep.sent')); void loadStats(); if (map) { void loadIncidents(); map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) }); }
   } catch { toast(t('rep.fail')); }
 }
 
@@ -385,10 +406,10 @@ function renderMe() {
   $('#mName').textContent = user?.name ?? 'Kinshasa Flow';
   $('#mSub').textContent = user ? `${user.email}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
   $('#mTags').innerHTML = user ? [user.commune && `📍 ${esc(user.commune)}`, `${t(`v.${user.vehicle}` as Key)}`].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join('') : '';
-  $('#mJoin').hidden = !!user; $('#mOut').hidden = !user;
+  $('#mJoin').hidden = !!user; $('#mOut').hidden = !user; $('#mWallet').hidden = !user;
   $('#mMode').textContent = backend.kind === 'firebase' ? 'Firebase' : 'serveur démo';
 }
-$('#mOut').onclick = async () => { await backend.signOut(); user = null; localStorage.removeItem('kf-guest'); stopRoom?.(); welcome(); };
+$('#mOut').onclick = async () => { await backend.signOut(); user = null; setBalance(null); ai.close(); wallet.close(); localStorage.removeItem('kf-guest'); stopRoom?.(); welcome(); };
 $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); };
 
 // ───────── Start ─────────

@@ -19,6 +19,8 @@ export interface Backend {
   watchRoom(room: string, cb: (msgs: ChatMessage[]) => void): () => void;
   send(room: string, user: User, text: string): Promise<void>;
   memberCount?(): Promise<number>;
+  /** Header that tells the server who is calling (empty for a visitor). */
+  auth(): Promise<Record<string, string>>;
 }
 
 export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'other') { super(code); } }
@@ -56,6 +58,7 @@ export function localBackend(): Backend {
       return () => { stop = true; };
     },
     async send(room, _user, text) { await call('/api/chat', { room, text }); },
+    async auth(): Promise<Record<string, string>> { const t = localStorage.getItem(key); return t ? { authorization: `Bearer ${t}` } : {}; },
   };
 }
 
@@ -124,6 +127,7 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
       void count('message');
     },
     async memberCount() { const s = await F.getCountFromServer(F.collection(db, 'users')); return s.data().count; },
+    async auth(): Promise<Record<string, string>> { const u = auth.currentUser; return u ? { authorization: `Bearer ${await u.getIdToken()}` } : {}; },
   };
 }
 

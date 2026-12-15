@@ -14,9 +14,13 @@ import { streetReport, type Geocoder } from './streets.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
+import { identity, type Caller } from './identity.ts';
+import { maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
+import { testProvider, type PaymentProvider } from './payments.ts';
+import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -37,13 +41,31 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '' }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
   const incidents = new Incidents(store.db);
   const reportsBy = new Map<string, number[]>();   // per address: times of recent reports, to stop floods
   const community = new Community(store.db, now());
+  const wallet = walletIn ?? sqliteWallet(store.db);
+  const who = identity(community, publicConfig.firebase?.projectId ?? null);
+  const guestUse = new Map<string, number[]>();   // per address: free uses without an account, per day
+  /** A member pays `cost` tokens; a visitor without an account gets a few free uses a day. */
+  async function charge(req: { headers: { authorization?: string }; ip: string }, what: 'route' | 'assistant', cost: number, guestPerDay: number):
+    Promise<{ ok: true; caller: Caller | null; balance: number | null } | { ok: false; code: number; error: string; balance?: number }> {
+    const caller = await who(req.headers.authorization);
+    const t = now();
+    if (!caller) {
+      const k = `${what}:${req.ip}`, used = (guestUse.get(k) ?? []).filter(x => t - x < 86_400_000);
+      if (used.length >= guestPerDay) return { ok: false, code: 401, error: 'signin' };
+      guestUse.set(k, [...used, t]); return { ok: true, caller: null, balance: null };
+    }
+    const bal = await wallet.apply(caller.uid, -cost, what, null, t);
+    if (bal === null) return { ok: false, code: 402, error: 'tokens', balance: await wallet.open(caller.uid, t) };
+    community.count(`tokens:${what}`, t, cost);
+    return { ok: true, caller, balance: bal };
+  }
   const chatBy = new Map<string, number[]>();
   if (webRoot) void app.register(fastifyStatic, { root: webRoot });
 
@@ -92,14 +114,18 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const mode: Mode = req.query.mode === 'moto' || req.query.mode === 'foot' ? req.query.mode : 'car';
     if (!from || !to) return reply.code(400).send({ error: 'from/to must be lat,lng in Kinshasa' });
     if (!osrm) return reply.code(503).send({ error: 'routing not configured (OSRM_URL)' });
+    const paid = await charge(req, 'route', TOKENS.cost.route, 6);
+    if (!paid.ok) return reply.code(paid.code).send({ error: paid.error, balance: paid.balance });
+    const refund = async () => { if (paid.caller) await wallet.apply(paid.caller.uid, TOKENS.cost.route, 'refund', null, now()); };
     // Walking uses the foot router when one is set; otherwise the road route at walking pace.
     const footRouted = mode === 'foot' && !!osrmFoot;
-    const res = footRouted ? await osrmFoot!.route(from, to) : await osrm.route(from, to);
-    if (res.code !== 'Ok' || !res.routes?.length) return reply.code(404).send({ error: 'no route' });
+    let res;
+    try { res = footRouted ? await osrmFoot!.route(from, to) : await osrm.route(from, to); } catch (e) { await refund(); throw e; }
+    if (res.code !== 'Ok' || !res.routes?.length) { await refund(); return reply.code(404).send({ error: 'no route' }); }
     if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
     community.count('route', now());
     const routes = res.routes.map(r => serveRoute(store, r, now(), demo, mode, footRouted)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
-    return { routes, mode, footRouted };
+    return { routes, mode, footRouted, balance: paid.balance, cost: paid.caller ? TOKENS.cost.route : 0 };
   });
 
   // ───────── Street reports from drivers ─────────
@@ -115,7 +141,11 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (recent.length >= 6) return reply.code(429).send({ error: 'too many reports, try again later' });
     reportsBy.set(req.ip, [...recent, t]);
     community.count('report', t); community.count(`report:${kind}`, t);
-    return { incident: incidents.add(kind as IncidentKind, lat!, lng!, t) };
+    const incident = incidents.add(kind as IncidentKind, lat!, lng!, t);
+    // Members earn a few tokens for a report, once per place and kind.
+    const caller = await who(req.headers.authorization);
+    const balance = caller ? await wallet.apply(caller.uid, TOKENS.earn.report, 'report', `report:${incident.id}`, t) : null;
+    return { incident, earned: caller ? TOKENS.earn.report : 0, balance };
   });
   app.post<{ Params: { id: string }; Body: { still?: boolean } }>('/api/incidents/:id/vote', async (req, reply) => {
     const r = incidents.vote(req.params.id, req.body?.still !== false, now());
@@ -188,9 +218,105 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     community.count(what, now()); return { ok: true };
   });
 
+  // ───────── Token wallet ─────────
+  app.get('/api/wallet', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    const t = now();
+    return { balance: await wallet.open(c.uid, t), history: await wallet.history(c.uid), packs: PACKS, operators: OPERATORS, tokens: TOKENS,
+      provider: payments.id, live: payments.live, store: wallet.kind };
+  });
+  app.post<{ Body: { pack?: string; operator?: string; phone?: string } }>('/api/wallet/checkout', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    const pack = PACKS.find(p => p.id === req.body?.pack), op = OPERATORS.find(o => o === req.body?.operator);
+    const phone = String(req.body?.phone ?? '').replace(/[^\d+]/g, '');
+    if (!pack || !op || phone.replace(/\D/g, '').length < 9) return reply.code(400).send({ error: 'pack, operator and phone' });
+    const t = now();
+    const p: Payment = { id: newPaymentId(), uid: c.uid, pack: pack.id, tokens: pack.tokens, amount: pack.price, currency: pack.currency, operator: op,
+      phone: maskPhone(phone), status: 'pending', provider: payments.id, createdAt: t, updatedAt: t };
+    await wallet.savePayment(p);
+    try {
+      const r = await payments.start({ ...p, phone }, `${publicBaseUrl}/app.html#wallet`, `${publicBaseUrl}/api/wallet/webhook/${payments.id}`);
+      return { payment: p, checkoutUrl: r.checkoutUrl, test: payments.id === 'test' };
+    } catch (e) {
+      await wallet.savePayment({ ...p, status: 'failed', updatedAt: now() });
+      req.log.warn({ err: e }, 'payment start failed');
+      return reply.code(502).send({ error: 'provider' });
+    }
+  });
+  app.get<{ Params: { id: string } }>('/api/wallet/payment/:id', async (req, reply) => {
+    const c = await who(req.headers.authorization), p = await wallet.payment(req.params.id);
+    if (!c || !p || p.uid !== c.uid) return reply.code(404).send({ error: 'payment' });
+    return { payment: p, balance: await wallet.open(c.uid, now()) };
+  });
+  async function settle(id: string, paid: boolean) {
+    const p = await wallet.payment(id); if (!p || p.status !== 'pending') return p;
+    const t = now(), done: Payment = { ...p, status: paid ? 'paid' : 'failed', updatedAt: t };
+    if (paid) { await wallet.apply(p.uid, p.tokens, `buy:${p.pack}`, `pay:${p.id}`, t); community.count('tokens:sold', t, p.tokens); community.count('revenue:CDF', t, p.amount); }
+    await wallet.savePayment(done);
+    return done;
+  }
+  /** Test checkout only: the member approves or declines the imitation mobile-money request. No money moves. */
+  app.post<{ Params: { id: string }; Body: { approve?: boolean } }>('/api/wallet/test-pay/:id', async (req, reply) => {
+    const c = await who(req.headers.authorization), p = await wallet.payment(req.params.id);
+    if (!c || !p || p.uid !== c.uid || p.provider !== 'test') return reply.code(404).send({ error: 'payment' });
+    const done = await settle(p.id, req.body?.approve !== false);
+    return { payment: done, balance: await wallet.open(c.uid, now()) };
+  });
+  // The provider signs the raw body, so this route reads it as text.
+  void app.register(async sub => {
+    sub.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+    sub.post('/api/wallet/webhook/optgateway', async (req, reply) => {
+      if (!payments.webhook) return reply.code(404).send({ error: 'not configured' });
+      const ev = payments.webhook(String(req.body ?? ''), req.headers);
+      if (!ev) return reply.code(401).send({ error: 'signature' });
+      const p = await wallet.payment(ev.id);
+      if (!p) return reply.code(404).send({ error: 'payment' });
+      if (ev.paid && (ev.amount !== p.amount || ev.currency !== p.currency)) { req.log.warn({ ev, p }, 'amount mismatch'); return reply.code(409).send({ error: 'amount' }); }
+      await settle(p.id, ev.paid);
+      return { ok: true };
+    });
+  });
+
+  // ───────── K-Flow AI assistant ─────────
+  app.post<{ Body: { q?: string; lang?: string; lat?: number; lng?: number; mode?: string; flash?: boolean } }>('/api/assistant', async (req, reply) => {
+    const q = String(req.body?.q ?? '').trim().slice(0, 500), flash = req.body?.flash === true;
+    if (!q && !flash) return reply.code(400).send({ error: 'q' });
+    const paid = await charge(req, 'assistant', TOKENS.cost.assistant, 4);
+    if (!paid.ok) return reply.code(paid.code).send({ error: paid.error, balance: paid.balance });
+    const lang = req.body?.lang === 'fr' ? 'fr' : 'ln', t = now(), c = kinClock(new Date(t));
+    const at = Number.isFinite(req.body?.lat) && Number.isFinite(req.body?.lng) && inKinshasa({ lat: req.body!.lat!, lng: req.body!.lng! })
+      ? { lat: req.body!.lat!, lng: req.body!.lng! } : { lat: -4.3125, lng: 15.3045 };
+    const s = stats(t);
+    const ctx: AssistantContext = {
+      lang, flash, time: `${Math.floor(c.min / 60)} h ${String(c.min % 60).padStart(2, '0')}`, congestion: s.congestion,
+      hotspots: s.hotspots.map(h => ({ name: h.name, level: h.level, ratio: h.ratio })),
+      reports: s.reports.latest.map(i => ({ kind: i.kind, minutesAgo: Math.round((t - i.createdAt) / 60_000), near: nearestPlace(i.lat, i.lng) })),
+      from: nearestPlace(at.lat, at.lng), route: null,
+    };
+    const dest = flash ? null : findDestination(q);
+    let route: { name: string; lat: number; lng: number } | null = null;
+    if (dest && osrm) try {
+      const mode: Mode = req.body?.mode === 'moto' || req.body?.mode === 'foot' ? req.body.mode : 'car';
+      const res = mode === 'foot' && osrmFoot ? await osrmFoot.route([at.lat, at.lng], [dest.lat, dest.lng]) : await osrm.route([at.lat, at.lng], [dest.lat, dest.lng]);
+      if (res.code === 'Ok' && res.routes?.length) {
+        const r = serveRoute(store, res.routes[0], t, demo, mode, mode === 'foot' && !!osrmFoot);
+        ctx.route = { to: dest.name, minutes: Math.round(r.trafficDurationS / 60), delayMin: Math.max(0, Math.round((r.trafficDurationS - r.durationS) / 60)),
+          km: Math.round(r.distanceM / 100) / 10, jams: r.spans.filter(x => x.level === 'bouchon' || x.level === 'bloque').length };
+        route = dest;
+      }
+    } catch (e) { req.log.warn({ err: e }, 'assistant route failed'); }
+    if (dest && !route) { ctx.to = dest.name; route = dest; }   // the map works the route out itself
+    const ai = await geminiAnswer(q || 'flash', ctx, geminiKey);
+    community.count('assistant', t);
+    return { answer: ai ?? localAnswer(q, ctx), engine: ai ? 'gemini' : 'k-flow', route, balance: paid.balance, cost: paid.caller ? TOKENS.cost.assistant : 0 };
+  });
+
   // ───────── Numbers for the dashboard ─────────
-  app.get('/api/stats', async () => {
-    const t = now(), c = kinClock(new Date(t));
+  app.get('/api/stats', async () => stats(now()));
+  function stats(t: number) {
+    const c = kinClock(new Date(t));
     // City congestion index (0–100): the usual Kinshasa curve for this hour, nudged by open reports. An estimate until trips build up.
     const open = incidents.inBox({ w: 15.1, s: -4.6, e: 15.6, n: -4.2 }, t);
     const heavy = open.filter(i => i.kind === 'accident' || i.kind === 'flood').length;
@@ -205,8 +331,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const byKind: Record<string, number> = {};
     for (const i of open) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
     return { at: t, hour: Math.floor(c.min / 60), congestion: Math.round(load * 100), curve, estimate: true, hotspots,
-      reports: { open: open.length, byKind, latest: open.slice(0, 8) }, community: community.counts(t), demoTraffic };
-  });
+      reports: { open: open.length, byKind, latest: open.slice(0, 8) }, community: community.counts(t), demoTraffic, ai: !!geminiKey };
+  }
 
   return app;
 }

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 import { loadHeights } from './heights.ts';
 import { nominatim } from './streets.ts';
+import { firestoreWallet, type WalletStore } from './wallet.ts';
+import { optgatewayProvider, testProvider } from './payments.ts';
 
 const port = Number(process.env.PORT ?? 8787);
 const salt = process.env.PROBE_SALT;
@@ -35,6 +37,16 @@ const fb = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
 const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb };
 // Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
 const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
-const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig });
+// Token balances in Firestore when a Firebase service account is given (JSON in FIREBASE_SERVICE_ACCOUNT), else in the SQLite file.
+let wallet: WalletStore | undefined;
+if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+  try { wallet = await firestoreWallet(process.env.FIREBASE_SERVICE_ACCOUNT); console.warn('Token wallets: Firestore'); }
+  catch (e) { console.error('FIREBASE_SERVICE_ACCOUNT unusable, token wallets stay in SQLite:', (e as Error).message); }
+}
+// Payments: OPTGateway when its settings are present, otherwise the in-app test checkout (no money moves).
+const payments = optgatewayProvider(process.env) ?? testProvider;
+console.warn(`Payments: ${payments.id}${payments.live ? ' (LIVE)' : ' (test)'}`);
+const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '' });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 await app.listen({ port, host: '0.0.0.0' });

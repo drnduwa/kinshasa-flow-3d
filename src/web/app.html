@@ -203,6 +203,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
     <div class="top">
       <div class="avatar" id="hAvatar">K</div>
       <div class="grow"><div class="small muted" data-t="city.now"></div><h1 id="hHello" style="font-size:21px"></h1></div>
+      <button class="wchip" id="hWal" hidden>🪙 <span id="hBal">–</span></button>
       <span class="pill" id="hClock"></span>
     </div>
     <div class="card idx">
@@ -211,7 +212,8 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
       <div><h3><span data-t="idx.title"></span> · <span data-t="idx.est"></span></h3><div class="say" id="gSay"></div>
         <div class="fc" id="gLvl"></div></div>
     </div>
-    <div class="stats">
+    <button class="aicard" id="aiCard"><span class="orb2"><i>K</i></span><span class="grow"><b data-t="ai.title"></b><span data-t="ai.sub"></span></span><span style="font-size:20px">🎙️</span></button>
+    <div class="stats" style="margin-top:12px">
       <div class="card stat"><b id="stM">–</b><span data-t="stats.members"></span></div>
       <div class="card stat"><b id="stR">–</b><span data-t="stats.reports"></span></div>
       <div class="card stat"><b id="stC">–</b><span data-t="stats.msgs"></span></div>
@@ -239,6 +241,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
     </div>
     <div class="legend" id="legend"></div>
     <button class="fab-r" id="locate" aria-label="locate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button class="aifab" id="aiFab" style="bottom:140px" aria-label="K-Flow AI"><i>K</i></button>
     <div class="sheet" id="routeSheet" hidden><div class="grab"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><h2 style="font-size:17px" id="rTitle"></h2><button class="chip" id="rClear" data-t="clear"></button></div>
       <div id="rList"></div>
@@ -258,6 +261,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
   <section class="screen pad" id="s-me" hidden>
     <div class="card me-card"><div class="avatar" id="mAvatar">K</div><h2 id="mName" style="font-size:20px"></h2><div class="small muted" id="mSub"></div>
       <div class="chips" style="justify-content:center;margin-top:12px" id="mTags"></div></div>
+    <button class="wbal" id="mWallet" style="width:100%;text-align:left;margin:14px 0 0"><div class="coin">K</div><div class="grow"><b id="mBal">–</b><span data-t="wal.sub"></span></div><span class="wchip" data-t="wal.buy"></span></button>
     <div class="card menu" style="margin-top:14px">
       <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)"><span class="grow" data-t="me.lang"></span><button class="chip" data-lang="ln">Lingala</button><button class="chip" data-lang="fr">Français</button></div>
       <a href="/"><span class="ico" style="background:#1e3a5f">🚗</span><span class="grow" data-t="me.3d"></span>›</a>

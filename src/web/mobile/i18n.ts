@@ -28,6 +28,8 @@ const FR = {
   'chat.ph': 'Écrire un message…', 'chat.signin': 'Créez un compte pour écrire.', 'chat.sample': 'exemple', 'chat.share': 'Partager le trafic ici',
   'room.kinshasa': 'Kinshasa', 'room.gombe': 'Gombe', 'room.limete': 'Limete', 'room.lemba': 'Lemba', 'room.ngaliema': 'Ngaliema', 'room.masina': 'Masina', 'room.kalamu': 'Kalamu',
   'me.lang': 'Langue', 'me.out': 'Se déconnecter', 'me.dash': 'Tableau de bord', 'me.3d': 'Vue 3D conduite', 'me.since': 'Membre depuis {d}',
+  'ai.title': 'Demande à K-Flow AI', 'ai.sub': 'Où ça bloque ? Quelle route prendre ? Parle-lui en lingala ou en français.',
+  'wal.sub': 'jetons · touchez pour recharger', 'wal.buy': 'Recharger', 'wal.signin': 'Créez un compte gratuit pour continuer : 50 jetons offerts.',
   'me.guest': 'Vous visitez sans compte.', 'me.join': 'Créer un compte', 'me.mode': 'Mode', 'me.about': 'Kinshasa Flow · version démo',
   'demo.note': 'Trafic de démonstration : estimation, pas encore des mesures.', 'install': 'Ajouter à l’écran d’accueil',
 };
@@ -60,6 +62,8 @@ const LN: Record<Key, string> = {
   'chat.ph': 'Koma message…', 'chat.signin': 'Fungola compte mpo na kokoma.', 'chat.sample': 'ndakisa', 'chat.share': 'Kabola trafic awa',
   'room.kinshasa': 'Kinshasa', 'room.gombe': 'Gombe', 'room.limete': 'Limete', 'room.lemba': 'Lemba', 'room.ngaliema': 'Ngaliema', 'room.masina': 'Masina', 'room.kalamu': 'Kalamu',
   'me.lang': 'Lokota', 'me.out': 'Bima', 'me.dash': 'Tableau de bord', 'me.3d': 'Kumba na 3D', 'me.since': 'Banda {d}',
+  'ai.title': 'Tuna K-Flow AI', 'ai.sub': 'Nzela ekangami wapi ? Nzela nini olanda ? Loba na ye na lingala to na français.',
+  'wal.sub': 'jetons · finá mpo na kobakisa', 'wal.buy': 'Bakisa', 'wal.signin': 'Fungola compte ya ofele mpo na kokoba : jetons 50 ya ofele.',
   'me.guest': 'Ozali kotala kozanga compte.', 'me.join': 'Fungola compte', 'me.mode': 'Mode', 'me.about': 'Kinshasa Flow · version démo',
   'demo.note': 'Trafic ya démo : likanisi, ezali naino ya komeka te.', install: 'Tia yango na écran',
 };
