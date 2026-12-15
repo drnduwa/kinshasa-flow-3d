@@ -11,6 +11,7 @@ import { LEVELS, type Level, type ServedRoute } from '../../shared/traffic.ts';
 import { forecastLevel } from '../../shared/forecast.ts';
 import { AuthError, pickBackend, type Backend, type ChatMessage, type User } from './backend.ts';
 import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
+import { showWelcome, WORDMARK } from './welcome.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -87,8 +88,17 @@ $('#authForm').addEventListener('submit', async ev => {
 $('#googleGo').onclick = async () => { try { user = await backend.google!(); localStorage.removeItem('kf-guest'); enterApp(); } catch (e) { authFail(e); } };
 $('#guestGo').onclick = () => { localStorage.setItem('kf-guest', '1'); enterApp(); };
 
-function showAuth() { $('#auth').hidden = false; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true; setAuthMode(authMode); }
-function enterApp() { $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); }
+function welcome() {
+  $('#auth').hidden = true; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true;
+  showWelcome($('#welcome'), {
+    signUp: () => { $('#welcome').hidden = true; showAuth(); setAuthMode('up'); },
+    signIn: () => { $('#welcome').hidden = true; showAuth(); setAuthMode('in'); },
+    guest: dest => { $('#welcome').hidden = true; localStorage.setItem('kf-guest', '1'); enterApp(); if (dest) { go('map'); void routeTo(dest.pos, dest.name); } },
+  }, l => { setLang(l); applyText(); });
+}
+$('#authBack').onclick = () => welcome();
+function showAuth() { $('#welcome').hidden = true; $('#auth').hidden = false; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true; setAuthMode(authMode); }
+function enterApp() { $('#welcome').hidden = true; $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); }
 
 // ───────── Bottom menu ─────────
 type Tab = 'home' | 'map' | 'chat' | 'me';
@@ -378,18 +388,19 @@ function renderMe() {
   $('#mJoin').hidden = !!user; $('#mOut').hidden = !user;
   $('#mMode').textContent = backend.kind === 'firebase' ? 'Firebase' : 'serveur démo';
 }
-$('#mOut').onclick = async () => { await backend.signOut(); user = null; localStorage.removeItem('kf-guest'); stopRoom?.(); showAuth(); };
+$('#mOut').onclick = async () => { await backend.signOut(); user = null; localStorage.removeItem('kf-guest'); stopRoom?.(); welcome(); };
 $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); };
 
 // ───────── Start ─────────
 (async () => {
+  $('#authMark').innerHTML = WORDMARK;
   setLang(getLang());
   backend = await pickBackend();
   $('#googleBox').hidden = !backend.google;
   try { user = await backend.current(); } catch { user = null; }
   applyText();
   $('#splash').hidden = true;
-  if (user || isGuest()) enterApp(); else showAuth();
+  if (user || isGuest()) enterApp(); else welcome();
   if (location.hash === '#map') go('map');
 })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

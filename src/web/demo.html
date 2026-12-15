@@ -7,15 +7,17 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(90% 70% at 30% 20%,#1b3452 0%,#08121c 65%);color:#f1f5f9;font:16px/1.5 Inter,system-ui,sans-serif;padding:30px}
 .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:center;max-width:1050px;width:100%}
 .logo{width:64px;height:64px;border-radius:20px;background:#facc15;display:grid;place-items:center;color:#0b1622;margin-bottom:20px}
-h1{font:800 54px/1.03 Archivo,Inter,sans-serif;margin:0 0 16px;letter-spacing:-1px}
-h1 b{color:#facc15}
+h1{font:normal 74px/.95 Anton,Archivo,sans-serif;margin:0 0 18px;letter-spacing:.5px;text-transform:uppercase}
+h1 b{color:#facc15;display:block}
+.wm{display:inline-flex;align-items:center;gap:9px;margin-bottom:22px}.wm svg{width:30px;height:40px}
+.wm small{display:block;font:800 12px/1 Inter;letter-spacing:4px;color:#cbd5e1}.wm span{font:normal 34px/1 Anton;color:#248eeb;letter-spacing:1px}
 p.lead{font-size:19px;color:#b6c6d6;margin:0 0 26px;max-width:520px}
 ul{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px}
 li{display:flex;gap:12px;align-items:center;font-weight:600}
@@ -33,9 +35,9 @@ a.btn.pri{background:#facc15;color:#0b1622;border-color:#facc15}
 <body>
 <div class="wrap">
   <div>
-    <div class="logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 18c4-1 5-11 9-12s5 6 7 6"/></svg></div>
-    <h1>Kinshasa <b>Flow</b><br>le trafic de la ville, en direct.</h1>
-    <p class="lead">Scannez le code avec l’appareil photo de votre téléphone pour ouvrir l’application et créer votre compte.</p>
+    <div class="wm"><svg viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#248eeb"/><circle cx="12" cy="11.5" r="4.6" fill="#fff"/></svg><div><small>KINSHASA</small><span>FLOW</span></div></div>
+    <h1>Kin bouge.<b>Toi, tu passes.</b></h1>
+    <p class="lead">Le trafic de Kinshasa en direct, par ses habitants. Scannez le code avec l’appareil photo de votre téléphone pour ouvrir l’application et créer votre compte.</p>
     <ul>
       <li><span>🗺️</span>Carte des rues fluides et embouteillées</li>
       <li><span>🧭</span>Itinéraires qui évitent les bouchons, en voiture, moto ou à pied</li>
@@ -45,7 +47,7 @@ a.btn.pri{background:#facc15;color:#0b1622;border-color:#facc15}
     </ul>
     <div class="links"><a class="btn pri" href="/app.html">Ouvrir l’app ici</a><a class="btn" href="/dashboard.html">Tableau de bord</a><a class="btn" href="/">Vue 3D conduite</a></div>
   </div>
-  <div class="qr"><canvas id="qr"></canvas><b>Scannez pour essayer</b><small id="url"></small></div>
+  <div class="qr"><canvas id="qr"></canvas><b>Tokende ! Scannez pour essayer</b><small id="url"></small></div>
 </div>
 <script type="module">
 import QRCode from 'qrcode';
