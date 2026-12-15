@@ -44,7 +44,13 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   catch (e) { console.error('FIREBASE_SERVICE_ACCOUNT unusable, token wallets stay in SQLite:', (e as Error).message); }
 }
 // Payments: OPTGateway when its settings are present, otherwise the in-app test checkout (no money moves).
-const payments = optgatewayProvider(process.env) ?? testProvider;
+// Real money only when nothing can be lost: balances and payment records in Firestore (the free server's SQLite file
+// is wiped on every restart) and a webhook secret, so each payment is confirmed by OPTGateway's signed message.
+let payments = optgatewayProvider(process.env) ?? testProvider;
+if (payments.live && (wallet?.kind !== 'firestore' || !process.env.OPTGATEWAY_WEBHOOK_SECRET)) {
+  console.error(`Live payments held back: ${wallet?.kind !== 'firestore' ? 'FIREBASE_SERVICE_ACCOUNT is not working' : ''}${wallet?.kind !== 'firestore' && !process.env.OPTGATEWAY_WEBHOOK_SECRET ? ' and ' : ''}${!process.env.OPTGATEWAY_WEBHOOK_SECRET ? 'OPTGATEWAY_WEBHOOK_SECRET is missing' : ''}. Using the test checkout.`);
+  payments = testProvider;
+}
 console.warn(`Payments: ${payments.id}${payments.live ? ' (LIVE)' : ' (test)'}`);
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
   wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '' });

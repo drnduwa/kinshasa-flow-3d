@@ -15,13 +15,13 @@ const T: Record<Lang, Record<string, string>> = {
     buy: 'Acheter des jetons', hist: 'Historique', pay: 'Payer {p}', phone: 'Numéro mobile money', op: 'Payer avec', best: 'Le plus choisi',
     testT: 'MODE TEST · aucun argent réel', testP: 'Demande de paiement de {p} envoyée au {ph} ({op}). Sur le vrai service, vous confirmez avec votre code PIN sur votre téléphone.',
     ok: 'Approuver (test)', no: 'Refuser', paid: 'Paiement reçu : +{n} jetons 🎉', failed: 'Paiement refusé. Aucun jeton ajouté.', err: 'Le paiement n’a pas pu démarrer.',
-    empty: 'Plus de jetons ! Rechargez pour continuer.', store_f: 'Solde gardé sur Firebase', ptestShort: 'mode test', back: 'Paiement en cours de vérification…', wait: 'Paiement pas encore confirmé. Les jetons arrivent dès qu’OPTGateway le confirme.', store_s: 'Solde gardé sur le serveur de test', provider: 'Paiements : OPTGateway', ptest: 'Paiements : mode test',
+    empty: 'Plus de jetons ! Rechargez pour continuer.', store_f: 'Solde gardé sur Firebase', fees: 'Les frais de paiement s’ajoutent et sont affichés sur la page OPTGateway avant que vous validiez.', ptestShort: 'mode test', back: 'Paiement en cours de vérification…', wait: 'Paiement pas encore confirmé. Les jetons arrivent dès qu’OPTGateway le confirme.', store_s: 'Solde gardé sur le serveur de test', provider: 'Paiements : OPTGateway', ptest: 'Paiements : mode test',
     rs: { welcome: 'Bienvenue', assistant: 'Question K-Flow AI', route: 'Itinéraire', report: 'Signalement', refund: 'Remboursé' } as unknown as string, close: 'Fermer', sign: 'Créez un compte pour avoir vos jetons.' },
   ln: { title: 'Ba jetons na ngai', how: 'Ndenge esalaka', welcome: 'Boyei malamu : jetons {n} ya ofele', a: 'Motuna na K-Flow AI', r: 'Nzela na trafic', rep: 'Kolakisa bouchon',
     buy: 'Somba ba jetons', hist: 'Lisolo ya ba jetons', pay: 'Futa {p}', phone: 'Nimero ya mobile money', op: 'Futa na', best: 'Bato baponaka yango mingi',
     testT: 'MODE TEST · mbongo ya solo te', testP: 'Bosengi ya kofuta {p} etindami na {ph} ({op}). Na service ya solo, okondima na code PIN na telefone na yo.',
     ok: 'Ndima (test)', no: 'Boya', paid: 'Mbongo ekoti : +{n} jetons 🎉', failed: 'Kofuta eboyami. Jeton moko te.', err: 'Kofuta ebandi te.',
-    empty: 'Ba jetons esili ! Bakisa mpo na kokoba.', store_f: 'Ebombami na Firebase', ptestShort: 'mode test', back: 'Tozali kotala kofuta…', wait: 'Kofuta endimami naino te. Ba jetons ekoya soki OPTGateway andimi.', store_s: 'Ebombami na serveur ya test', provider: 'Kofuta : OPTGateway', ptest: 'Kofuta : mode test',
+    empty: 'Ba jetons esili ! Bakisa mpo na kokoba.', store_f: 'Ebombami na Firebase', fees: 'Ba frais ya kofuta ebakisami mpe emonisami na page ya OPTGateway liboso ondima.', ptestShort: 'mode test', back: 'Tozali kotala kofuta…', wait: 'Kofuta endimami naino te. Ba jetons ekoya soki OPTGateway andimi.', store_s: 'Ebombami na serveur ya test', provider: 'Kofuta : OPTGateway', ptest: 'Kofuta : mode test',
     rs: { welcome: 'Boyei malamu', assistant: 'Motuna K-Flow AI', route: 'Nzela', report: 'Elakiseli', refund: 'Bazongisi' } as unknown as string, close: 'Kanga', sign: 'Fungola compte mpo na kozwa ba jetons.' },
 };
 const fmt = (n: number, cur: string) => `${n.toLocaleString('fr-FR')} ${cur === 'CDF' ? 'FC' : cur}`;
@@ -92,6 +92,7 @@ export function walletUi(d: WalletDeps) {
       <div class="ops">${w.operators.map(o => `<button data-o="${o}" aria-pressed="${o === op}"><i style="background:${OPS[o]?.[1]}"></i>${OPS[o]?.[0] ?? o}</button>`).join('')}</div>
       <label class="field"><span>${x.phone}</span><input id="wPhone" type="tel" inputmode="tel" placeholder="+243 8x xxx xxxx" value="${localStorage.getItem('kf-momo') ?? ''}"></label>
       <button class="btn pri block" data-pay>${x.pay.replace('{p}', fmt(p.price, p.currency))}</button>
+      ${w.provider === 'optgateway' ? `<p class="small muted" style="text-align:center;margin:8px 0 0">${x.fees}</p>` : ''}
       <p class="small muted" style="text-align:center;margin:8px 0 0">${w.provider === 'test' ? '🧪 ' + x.ptest : w.live ? '🔒 ' + x.provider : '🧪 ' + x.provider + ' · ' + x.ptestShort}</p>
       ${buy ? '' : `<h3 style="font-size:16px;margin:16px 0 4px">${x.hist}</h3><div class="hist">${w.history.map(h => `<div><span>${rs[h.reason.split(':')[0]] ?? h.reason} · ${new Date(h.at).toLocaleDateString('fr-FR')}</span><span class="${h.delta >= 0 ? 'p' : 'm'}">${h.delta >= 0 ? '+' : ''}${h.delta}</span></div>`).join('')}</div>`}`;
     const s = el.querySelector('.sheet')!;
