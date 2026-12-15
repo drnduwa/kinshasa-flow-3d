@@ -81,12 +81,14 @@ Si la question ne concerne pas la route, les transports ou Kinshasa, réponds po
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: 'user', parts: [{ text: `Données de l'app (JSON) :\n${JSON.stringify(c)}\n\nQuestion : ${q.slice(0, 500)}` }] }],
-        generationConfig: { temperature: 0.5, maxOutputTokens: 400 },
+        // Newer Flash models think before answering and that counts against the limit, so leave room for both.
+        generationConfig: { temperature: 0.5, maxOutputTokens: 2048 },
       }),
     });
     if (!r.ok) { console.warn('Gemini', r.status, (await r.text()).slice(0, 300)); return null; }
-    const j = await r.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-    const text = j.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('').trim();
+    const j = await r.json() as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: unknown; modelVersion?: string };
+    const text = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
+    if (!text) console.warn('Gemini empty answer', j.modelVersion ?? model, j.candidates?.[0]?.finishReason ?? 'no candidate', JSON.stringify(j.promptFeedback ?? null).slice(0, 200));
     return text || null;
   } catch (e) { console.warn('Gemini failed', (e as Error).message); return null; }
 }
