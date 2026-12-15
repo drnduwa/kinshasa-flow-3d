@@ -18,8 +18,13 @@ test('members start with tokens, spend them on routes and the assistant, earn by
   assert.equal(a.engine, 'k-flow'); assert.equal(a.balance, 48); assert.match(a.answer, /Limete/); assert.ok(a.route);
   const r = (await app.inject({ url: '/api/route?from=-4.33,15.30&to=-4.33,15.31', headers: h })).json();
   assert.equal(r.balance, 47);
-  const rep = (await app.inject({ method: 'POST', url: '/api/incidents', headers: h, payload: { kind: 'pothole', lat: -4.33, lng: 15.305 } })).json();
-  assert.equal(rep.balance, 49);
+  // A report made at the spot pays only once another member there confirms it.
+  const gps = { lat: -4.33, lng: 15.305, acc: 10 };
+  const rep = (await app.inject({ method: 'POST', url: '/api/incidents', headers: h, payload: { kind: 'pothole', lat: -4.33, lng: 15.305, gps } })).json();
+  assert.equal(rep.balance, 47); assert.equal(rep.pending, 2);
+  const tok2 = (await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { name: 'Papy', email: 'p@kin.cd', password: 'secret1' } })).json().token;
+  await app.inject({ method: 'POST', url: `/api/incidents/${rep.incident.id}/vote`, headers: { authorization: `Bearer ${tok2}` }, payload: { still: true, gps } });
+  assert.equal((await w()).balance, 49);
 
   // Visitors get a few free questions, then are asked to sign up.
   for (let i = 0; i < 4; i++) assert.equal((await app.inject({ method: 'POST', url: '/api/assistant', payload: { q: 'ça bloque où ?' } })).statusCode, 200);
@@ -68,6 +73,6 @@ test('profile pictures, who is online, and notifications', async () => {
   // Notifications: jams now, a fresh report, and the member's welcome tokens.
   await app.inject({ method: 'POST', url: '/api/incidents', headers: h, payload: { kind: 'flood', lat: -4.33, lng: 15.305 } });
   const n = (await app.inject({ url: '/api/notifications', headers: h })).json().items as Array<{ kind: string }>;
-  assert.ok(n.some(i => i.kind === 'report:flood')); assert.ok(n.some(i => i.kind === 'wallet:welcome')); assert.ok(n.some(i => i.kind === 'wallet:report'));
+  assert.ok(n.some(i => i.kind === 'report:flood')); assert.ok(n.some(i => i.kind === 'wallet:welcome'));
   assert.ok(!(await app.inject('/api/notifications')).json().items.some((i: { kind: string }) => i.kind.startsWith('wallet')));
 });

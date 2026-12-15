@@ -8,10 +8,10 @@ const street = { name: 'Avenue Kasa-Vubu', commune: 'Kasa-Vubu', cls: 'primary',
   geometry: { type: 'LineString' as const, coordinates: [[15.30, -4.33], [15.31, -4.33]] }, bbox: [15.30, -4.33, 15.31, -4.33] as [number, number, number, number] };
 const geocoder: Geocoder = { async search() { return [street]; } };
 
-test('drivers report, confirm and clear what they see; nothing about them is kept', async () => {
+test('drivers report, confirm and clear what they see; nothing about them is shown', async () => {
   let t = 1_000_000;
   const app = buildApp({ store: new Store(':memory:'), osrm: null, salt: 'x'.repeat(20), now: () => t });
-  const post = (body: object) => app.inject({ method: 'POST', url: '/api/incidents', payload: body });
+  let ip = 1; const post = (body: object) => app.inject({ method: 'POST', url: '/api/incidents', payload: body, remoteAddress: `10.0.0.${ip++}` });
   assert.equal((await post({ kind: 'meteor', lat: -4.33, lng: 15.3 })).statusCode, 400);
   const a = (await post({ kind: 'pothole', lat: -4.33, lng: 15.305 })).json().incident;
   assert.deepEqual(Object.keys(a).sort(), ['confirms', 'createdAt', 'expiresAt', 'id', 'kind', 'lat', 'lng']);
@@ -19,8 +19,10 @@ test('drivers report, confirm and clear what they see; nothing about them is kep
   assert.equal(again.id, a.id); assert.equal(again.confirms, 1);
   const list = async () => (await app.inject('/api/incidents?bbox=15.29,-4.34,15.32,-4.32')).json().incidents;
   assert.equal((await list()).length, 1);
-  await app.inject({ method: 'POST', url: `/api/incidents/${a.id}/vote`, payload: { still: false } });
-  await app.inject({ method: 'POST', url: `/api/incidents/${a.id}/vote`, payload: { still: false } });
+  await app.inject({ method: 'POST', url: `/api/incidents/${a.id}/vote`, payload: { still: false }, remoteAddress: '10.0.1.1' });
+  await app.inject({ method: 'POST', url: `/api/incidents/${a.id}/vote`, payload: { still: false }, remoteAddress: '10.0.1.1' });
+  assert.equal((await list()).length, 1);                                   // one person counts once
+  await app.inject({ method: 'POST', url: `/api/incidents/${a.id}/vote`, payload: { still: false }, remoteAddress: '10.0.1.2' });
   assert.equal((await list()).length, 0);                                   // two "gone" remove it
   const acc = (await post({ kind: 'accident', lat: -4.33, lng: 15.302 })).json().incident;
   t += 3 * 3_600_000;

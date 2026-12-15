@@ -155,7 +155,21 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const box = parseBox(req.query.bbox); if (!box) return reply.code(400).send({ error: 'bbox=w,s,e,n' });
     return { incidents: incidents.inBox(box, now()) };
   });
-  app.post<{ Body: { kind?: string; lat?: number; lng?: number } }>('/api/incidents', async (req, reply) => {
+  /** Who is voting or reporting: a member by account, a visitor by a daily hash of their address. */
+  const voterOf = (caller: Caller | null, ip: string) => caller ? `m:${caller.uid}` : `g:${tripHash(salt, ip, now())}`;
+  /** Whether the phone's own position (not the map's centre) puts the person within `m` metres of the report. */
+  function atSpot(gps: unknown, lat: number, lng: number, m: number) {
+    const g = gps as { lat?: number; lng?: number; acc?: number } | null | undefined;
+    if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lng)) return false;
+    if (Number.isFinite(g.acc) && g.acc! > 250) return false;
+    return Math.hypot((g.lng! - lng) * 111_320 * Math.cos(lat * Math.PI / 180), (g.lat! - lat) * 110_540) <= m;
+  }
+  /** Pay a report's reward when its rule is met (see Incidents.reward). */
+  async function payReport(id: string, t: number) {
+    const who = incidents.reward(id, t, TOKENS.earn.reportsPerDay);
+    if (who) await wallet.apply(who.uid, TOKENS.earn.report, 'report', `report:${id}`, t);
+  }
+  app.post<{ Body: { kind?: string; lat?: number; lng?: number; gps?: { lat?: number; lng?: number; acc?: number } } }>('/api/incidents', async (req, reply) => {
     const { kind, lat, lng } = req.body ?? {};
     if (!INCIDENT_KINDS.includes(kind as IncidentKind) || !Number.isFinite(lat) || !Number.isFinite(lng) || !inKinshasa({ lat: lat!, lng: lng! }))
       return reply.code(400).send({ error: 'kind and a lat/lng in Kinshasa' });
@@ -163,14 +177,24 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (recent.length >= 6) return reply.code(429).send({ error: 'too many reports, try again later' });
     reportsBy.set(req.ip, [...recent, t]);
     community.count('report', t); community.count(`report:${kind}`, t);
-    const incident = incidents.add(kind as IncidentKind, lat!, lng!, t);
-    // Members earn a few tokens for a report, once per place and kind.
     const caller = await who(req.headers.authorization);
-    const balance = caller ? await wallet.apply(caller.uid, TOKENS.earn.report, 'report', `report:${incident.id}`, t) : null;
-    return { incident, earned: caller ? TOKENS.earn.report : 0, balance };
+    const near = atSpot(req.body?.gps, lat!, lng!, 300);
+    const incident = incidents.add(kind as IncidentKind, lat!, lng!, t, { voter: voterOf(caller, req.ip), uid: caller?.uid ?? null, near });
+    // Tokens come later: once another member at the spot confirms the report (see payReport).
+    let reward: 'pending' | 'confirmed-other' | 'not-at-spot' | 'limit' | 'guest' = 'pending';
+    if (incident.merged) { reward = 'confirmed-other'; await payReport(incident.id, t); }
+    else if (!caller) reward = 'guest';
+    else if (!near) { reward = 'not-at-spot'; incidents.reward(incident.id, t, TOKENS.earn.reportsPerDay); }
+    else if (incidents.rewardedToday(caller.uid, t) >= TOKENS.earn.reportsPerDay) reward = 'limit';
+    const balance = caller ? await wallet.open(caller.uid, t) : null;
+    return { incident, earned: 0, pending: reward === 'pending' ? TOKENS.earn.report : 0, reward, balance };
   });
-  app.post<{ Params: { id: string }; Body: { still?: boolean } }>('/api/incidents/:id/vote', async (req, reply) => {
-    const r = incidents.vote(req.params.id, req.body?.still !== false, now());
+  app.post<{ Params: { id: string }; Body: { still?: boolean; gps?: { lat?: number; lng?: number; acc?: number } } }>('/api/incidents/:id/vote', async (req, reply) => {
+    const t = now(), caller = await who(req.headers.authorization), still = req.body?.still !== false;
+    const before = incidents.byId(req.params.id);
+    const near = before ? atSpot(req.body?.gps, before.lat, before.lng, 500) : false;
+    const r = incidents.vote(req.params.id, still, t, { voter: voterOf(caller, req.ip), near });
+    await payReport(req.params.id, t);
     return r ? { incident: r } : reply.code(200).send({ incident: null });
   });
 

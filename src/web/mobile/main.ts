@@ -30,7 +30,7 @@ const KINDS = ['accident', 'police', 'works', 'pothole', 'flood', 'other'] as co
 const KIND_ICO: Record<string, [string, string]> = { accident: ['💥', '#7f1d1d'], police: ['👮', '#1e3a8a'], works: ['🚧', '#78350f'], pothole: ['🕳️', '#44403c'], flood: ['🌊', '#155e75'], other: ['🚦', '#7c2d12'] };
 const LV_COL: Record<Level, string> = { fluide: LEVELS.fluide.color, modere: LEVELS.modere.color, bouchon: LEVELS.bouchon.color, bloque: LEVELS.bloque.color };
 
-let backend: Backend, user: User | null = null, stats: Stats | null = null, myPos: [number, number] | null = null;
+let backend: Backend, user: User | null = null, stats: Stats | null = null, myPos: [number, number] | null = null, myAcc = 9999, myAt = 0;
 interface Incident { id: string; kind: string; lat: number; lng: number; createdAt: number; expiresAt: number; confirms: number }
 interface Stats {
   congestion: number; hour: number; curve: number[]; hotspots: Array<{ id: string; name: string; lat: number; lng: number; ratio: number; level: Level; reports: number }>;
@@ -250,8 +250,15 @@ async function loadIncidents() {
     if (incMarkers.has(i.id)) continue;
     const el = document.createElement('div'); el.className = 'inc-pin'; el.style.background = KIND_ICO[i.kind]?.[1] ?? '#333'; el.textContent = KIND_ICO[i.kind]?.[0] ?? '⚠️';
     const pop = new maplibregl.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${t(`inc.${i.kind}` as Key)}</b><div class="small muted">${ago(i.createdAt)}${i.confirms ? ' · ' + t('confirms', { n: i.confirms }) : ''}</div>
-      <button class="chip" style="margin-top:8px" data-still="${i.id}">👍 ${t('still')}</button>`);
-    pop.on('open', () => { const b = document.querySelector<HTMLElement>(`[data-still="${i.id}"]`); if (b) b.onclick = async () => { await fetch(`/api/incidents/${i.id}/vote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"still":true}' }); pop.remove(); toast(t('rep.sent')); }; });
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="chip" data-still="${i.id}">👍 ${t('still')}</button><button class="chip" data-gone="${i.id}">✋ ${t('gone')}</button></div>`);
+    const vote = async (still: boolean) => {
+      await fetch(`/api/incidents/${i.id}/vote`, { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ still, gps: gps() }) }).catch(() => {});
+      pop.remove(); toast(t('vote.thanks')); void loadIncidents();
+    };
+    pop.on('open', () => {
+      const a = document.querySelector<HTMLElement>(`[data-still="${i.id}"]`), b = document.querySelector<HTMLElement>(`[data-gone="${i.id}"]`);
+      if (a) a.onclick = () => void vote(true); if (b) b.onclick = () => void vote(false);
+    });
     incMarkers.set(i.id, new maplibregl.Marker({ element: el }).setLngLat([i.lng, i.lat]).setPopup(pop).addTo(map));
   }
 }
@@ -259,7 +266,7 @@ function locate(fly: boolean) {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(p => {
     const pos: [number, number] = [p.coords.longitude, p.coords.latitude];
-    myPos = pos;
+    myPos = pos; myAcc = p.coords.accuracy; myAt = Date.now();
     if (!map) return;
     if (!meMarker) { const el = document.createElement('div'); el.className = 'me-pin'; meMarker = new maplibregl.Marker({ element: el }); }
     meMarker.setLngLat(pos).addTo(map);
@@ -382,14 +389,18 @@ function renderKinds() {
 }
 $('#repTab').onclick = () => { $('#rep').hidden = false; locate(false); };
 $('#rep').addEventListener('click', e => { if (e.target === $('#rep')) $('#rep').hidden = true; });
+/** The phone's own position, sent with reports and votes so rewards go to people who are really there. */
+function gps() { return myPos && Date.now() - myAt < 10 * 60_000 ? { lat: myPos[1], lng: myPos[0], acc: Math.round(myAcc) } : null; }
 async function sendReport(kind: string) {
   const at = myPos && inKin(myPos) ? myPos : map ? (map.getCenter().toArray() as [number, number]) : GOMBE;
   $('#rep').hidden = true;
   try {
-    const r = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ kind, lat: at[1], lng: at[0] }) });
+    const r = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ kind, lat: at[1], lng: at[0], gps: gps() }) });
     if (!r.ok) throw new Error();
     const j = await r.json(); if (typeof j.balance === 'number') setBalance(j.balance);
-    toast(j.earned ? `${t('rep.sent')} +${j.earned} 🪙` : t('rep.sent')); void loadStats(); if (map) { void loadIncidents(); map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) }); }
+    // Tokens are paid once another member at the spot confirms the report.
+    const why: Record<string, Key> = { pending: 'rep.pending', 'confirmed-other': 'rep.merged', 'not-at-spot': 'rep.far', limit: 'rep.limit' };
+    toast(why[j.reward] ? t(why[j.reward], { n: j.pending ?? 0 }) : t('rep.sent')); void loadStats(); if (map) { void loadIncidents(); map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) }); }
   } catch { toast(t('rep.fail')); }
 }
 

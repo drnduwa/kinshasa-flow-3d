@@ -1,6 +1,6 @@
 /**
  * Token wallet. New members get a welcome balance; asking the AI assistant and calculating a route with traffic
- * cost tokens; a street report earns a few. When tokens run out, the member buys a pack through the payment
+ * cost tokens; a street report earns a few once another member confirms it. When tokens run out, the member buys a pack through the payment
  * provider (OPTGateway; a built-in test checkout until the live keys and API details are set).
  *
  * Balances live in Cloud Firestore when FIREBASE_SERVICE_ACCOUNT is set (they survive restarts), otherwise in the
@@ -13,7 +13,8 @@ import type { DatabaseSync } from 'node:sqlite';
 export const TOKENS = {
   welcome: Number(process.env.TOKENS_WELCOME ?? 50),
   cost: { assistant: Number(process.env.TOKENS_COST_ASSISTANT ?? 2), route: Number(process.env.TOKENS_COST_ROUTE ?? 1) },
-  earn: { report: Number(process.env.TOKENS_EARN_REPORT ?? 2) },
+  /** A report earns tokens once another member at the spot confirms it; at most reportsPerDay rewarded reports a day. */
+  earn: { report: Number(process.env.TOKENS_EARN_REPORT ?? 2), reportsPerDay: Number(process.env.TOKENS_REPORTS_PER_DAY ?? 5) },
 };
 /** Packs in Congolese francs. Prices to be set by Kinshasa Flow; these are starting values. */
 export const PACKS = [

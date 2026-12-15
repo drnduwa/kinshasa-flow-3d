@@ -11,13 +11,13 @@ export interface WalletDeps { lang(): Lang; auth(): Promise<Record<string, strin
 
 const OPS: Record<string, [string, string]> = { mpesa: ['M-Pesa', '#e11d48'], orange: ['Orange Money', '#f97316'], airtel: ['Airtel Money', '#dc2626'], afrimoney: ['Afrimoney', '#0891b2'] };
 const T: Record<Lang, Record<string, string>> = {
-  fr: { title: 'Mes jetons', how: 'Comment ça marche', welcome: 'Bienvenue : {n} jetons offerts', a: 'Question à K-Flow AI', r: 'Itinéraire avec le trafic', rep: 'Signalement d’un bouchon',
+  fr: { title: 'Mes jetons', how: 'Comment ça marche', welcome: 'Bienvenue : {n} jetons offerts', a: 'Question à K-Flow AI', r: 'Itinéraire avec le trafic', rep: 'Signalement confirmé par un autre membre',
     buy: 'Acheter des jetons', hist: 'Historique', pay: 'Payer {p}', phone: 'Numéro mobile money', op: 'Payer avec', best: 'Le plus choisi',
     testT: 'MODE TEST · aucun argent réel', testP: 'Demande de paiement de {p} envoyée au {ph} ({op}). Sur le vrai service, vous confirmez avec votre code PIN sur votre téléphone.',
     ok: 'Approuver (test)', no: 'Refuser', paid: 'Paiement reçu : +{n} jetons 🎉', failed: 'Paiement refusé. Aucun jeton ajouté.', err: 'Le paiement n’a pas pu démarrer.',
     empty: 'Plus de jetons ! Rechargez pour continuer.', store_f: 'Solde gardé sur Firebase', fees: 'Les frais de paiement s’ajoutent et sont affichés sur la page OPTGateway avant que vous validiez.', ptestShort: 'mode test', back: 'Paiement en cours de vérification…', wait: 'Paiement pas encore confirmé. Les jetons arrivent dès qu’OPTGateway le confirme.', store_s: 'Solde gardé sur le serveur de test', provider: 'Paiements : OPTGateway', ptest: 'Paiements : mode test',
     rs: { welcome: 'Bienvenue', assistant: 'Question K-Flow AI', route: 'Itinéraire', report: 'Signalement', refund: 'Remboursé' } as unknown as string, close: 'Fermer', sign: 'Créez un compte pour avoir vos jetons.' },
-  ln: { title: 'Ba jetons na ngai', how: 'Ndenge esalaka', welcome: 'Boyei malamu : jetons {n} ya ofele', a: 'Motuna na K-Flow AI', r: 'Nzela na trafic', rep: 'Kolakisa bouchon',
+  ln: { title: 'Ba jetons na ngai', how: 'Ndenge esalaka', welcome: 'Boyei malamu : jetons {n} ya ofele', a: 'Motuna na K-Flow AI', r: 'Nzela na trafic', rep: 'Elakiseli oyo moto mosusu andimi',
     buy: 'Somba ba jetons', hist: 'Lisolo ya ba jetons', pay: 'Futa {p}', phone: 'Nimero ya mobile money', op: 'Futa na', best: 'Bato baponaka yango mingi',
     testT: 'MODE TEST · mbongo ya solo te', testP: 'Bosengi ya kofuta {p} etindami na {ph} ({op}). Na service ya solo, okondima na code PIN na telefone na yo.',
     ok: 'Ndima (test)', no: 'Boya', paid: 'Mbongo ekoti : +{n} jetons 🎉', failed: 'Kofuta eboyami. Jeton moko te.', err: 'Kofuta ebandi te.',
