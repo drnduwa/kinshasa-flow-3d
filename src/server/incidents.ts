@@ -14,7 +14,13 @@ const LIFE_MS: Record<IncidentKind, number> = {
 };
 export interface Incident { id: string; kind: IncidentKind; lat: number; lng: number; createdAt: number; expiresAt: number; confirms: number }
 
+/** A report as kept for good, with its votes and reward outcome (see Incidents.saved / restore). */
+export interface SavedIncident { id: string; kind: string; lat: number; lng: number; created: number; expires: number; confirms: number; gone: number;
+  reporter: string | null; near: number; reward: number; reward_at: number | null; votes: Array<{ voter: string; still: number; near: number; at: number }> }
+
 export class Incidents {
+  /** Reports changed since the last save. */
+  private changed = new Set<string>();
   constructor(private db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS incidents (id TEXT PRIMARY KEY, kind TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL,
       created INTEGER NOT NULL, expires INTEGER NOT NULL, confirms INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0);
@@ -37,6 +43,7 @@ export class Incidents {
     this.db.prepare('INSERT INTO incidents (id, kind, lat, lng, created, expires, reporter, near) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, kind, lat, lng, now, now + LIFE_MS[kind], by?.uid ?? null, by?.near ? 1 : 0);
     if (by) this.db.prepare('INSERT OR IGNORE INTO incident_votes (incident, voter, still, near, at) VALUES (?, ?, 1, ?, ?)').run(id, by.voter, by.near ? 1 : 0, now);
+    this.changed.add(id);
     return { id, kind, lat, lng, createdAt: now, expiresAt: now + LIFE_MS[kind], confirms: 0 };
   }
   /** "Still there" or "gone". Each person counts once per report; the reporter's own vote does not count. */
@@ -47,6 +54,7 @@ export class Incidents {
       const done = this.db.prepare('INSERT OR IGNORE INTO incident_votes (incident, voter, still, near, at) VALUES (?, ?, ?, ?, ?)').run(id, by.voter, still ? 1 : 0, by.near ? 1 : 0, now);
       if (!done.changes) return toIncident(row);   // already voted, or it is their own report
     }
+    this.changed.add(id);
     if (still) this.db.prepare('UPDATE incidents SET confirms = confirms + 1, expires = MAX(expires, ?) WHERE id = ?').run(now + LIFE_MS[row.kind as IncidentKind] / 2, id);
     else this.db.prepare('UPDATE incidents SET gone = gone + 1, expires = CASE WHEN gone + 1 >= 2 THEN ? ELSE expires END WHERE id = ?').run(now, id);
     const after = this.db.prepare('SELECT * FROM incidents WHERE id = ?').get(id) as unknown as Row;
@@ -76,7 +84,7 @@ export class Incidents {
     const me = `m:${row.reporter}`;
     const v = this.db.prepare(`SELECT SUM(CASE WHEN still = 0 THEN 1 ELSE 0 END) AS gone,
       SUM(CASE WHEN still = 1 AND near = 1 AND voter LIKE 'm:%' THEN 1 ELSE 0 END) AS ok FROM incident_votes WHERE incident = ? AND voter <> ?`).get(id, me) as { gone: number | null; ok: number | null };
-    const set = (r: number) => this.db.prepare('UPDATE incidents SET reward = ?, reward_at = ? WHERE id = ?').run(r, now, id);
+    const set = (r: number) => { this.db.prepare('UPDATE incidents SET reward = ?, reward_at = ? WHERE id = ?').run(r, now, id); this.changed.add(id); };
     if (!row.near || (v.gone ?? 0) > 0) { set(-1); return null; }
     if ((v.ok ?? 0) < 1) return null;
     const dayStart = Date.parse(new Date(now + 3_600_000).toISOString().slice(0, 10)) - 3_600_000;   // Kinshasa day
@@ -85,6 +93,32 @@ export class Incidents {
     set(1);
     return { uid: row.reporter };
   }
+  /** Reports changed since the last call, with their votes, to keep for good. */
+  takeChanges(): SavedIncident[] {
+    const out: SavedIncident[] = [];
+    for (const id of this.changed) {
+      const r = this.db.prepare('SELECT * FROM incidents WHERE id = ?').get(id) as unknown as Omit<SavedIncident, 'votes'> | undefined;
+      if (!r) continue;
+      const votes = this.db.prepare('SELECT voter, still, near, at FROM incident_votes WHERE incident = ?').all(id) as unknown as SavedIncident['votes'];
+      out.push({ ...r, votes });
+    }
+    this.changed.clear();
+    return out;
+  }
+  keepChanges(list: SavedIncident[]) { for (const i of list) this.changed.add(i.id); }
+  /** Load saved reports back after a restart; ones already here are left as they are. */
+  restore(list: SavedIncident[]) {
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO incidents (id, kind, lat, lng, created, expires, confirms, gone, reporter, near, reward, reward_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const vote = this.db.prepare('INSERT OR IGNORE INTO incident_votes (incident, voter, still, near, at) VALUES (?, ?, ?, ?, ?)');
+    let n = 0;
+    for (const i of list) {
+      if (ins.run(i.id, i.kind, i.lat, i.lng, i.created, i.expires, i.confirms, i.gone ?? 0, i.reporter ?? null, i.near ?? 0, i.reward ?? 0, i.reward_at ?? null).changes) n++;
+      for (const v of i.votes ?? []) vote.run(i.id, v.voter, v.still, v.near, v.at);
+    }
+    return n;
+  }
+
   /** A member's rewarded reports today, to say how many are left. */
   rewardedToday(uid: string, now: number): number {
     const dayStart = Date.parse(new Date(now + 3_600_000).toISOString().slice(0, 10)) - 3_600_000;

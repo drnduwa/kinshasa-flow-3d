@@ -31,9 +31,11 @@ export function decodePolyline(s: string): Array<[number, number]> {
   return out;
 }
 
-interface Opts { key?: string; dailyMax?: number; fetch?: typeof fetch; timeoutMs?: number; cacheMs?: number; log?: (m: string) => void }
+/** A cache shared across restarts (Firestore), checked before Google is called. */
+export interface SharedCache { get<T>(key: string, now: number): Promise<T | null>; set(key: string, v: unknown, now: number): Promise<void> }
+interface Opts { key?: string; dailyMax?: number; fetch?: typeof fetch; timeoutMs?: number; cacheMs?: number; log?: (m: string) => void; shared?: SharedCache | null }
 
-export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs = 4000, cacheMs = 10 * 60_000, log = () => {} }: Opts): GoogleTraffic {
+export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs = 4000, cacheMs = 15 * 60_000, log = () => {}, shared = null }: Opts): GoogleTraffic {
   const cache = new Map<string, { at: number; v: GoogleStretch[] }>();
   let day = '', used = 0;
   const today = (t: number) => new Date(t + 3_600_000).toISOString().slice(0, 10);   // Kinshasa day
@@ -41,10 +43,12 @@ export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs 
     status(t) { if (today(t) !== day) { day = today(t); used = 0; } return { on: !!key, usedToday: used, dailyMax }; },
     async along(from, to, t) {
       if (!key) return null;
-      // Trips that start and end within about 300 m share one answer for 10 minutes.
+      // Trips that start and end within about 300 m share one answer for 15 minutes, also across restarts.
       const ck = [...from, ...to].map(n => n.toFixed(3)).join(',');
       const hit = cache.get(ck);
       if (hit && t - hit.at < cacheMs) return hit.v;
+      const kept = shared ? await shared.get<GoogleStretch[]>(ck, t).catch(() => null) : null;
+      if (kept) { cache.set(ck, { at: t, v: kept }); return kept; }
       if (today(t) !== day) { day = today(t); used = 0; }
       if (used >= dailyMax) return null;
       used++;
@@ -72,6 +76,7 @@ export function googleTraffic({ key, dailyMax = 30, fetch: f = fetch, timeoutMs 
           if (level && b > a) v.push({ coords: pts.slice(a, b + 1), level });
         }
         cache.set(ck, { at: t, v });
+        if (shared) void shared.set(ck, v, t);
         if (cache.size > 500) cache.delete(cache.keys().next().value!);
         return v;
       } catch (e) { log(`Google traffic: ${(e as Error).message}`); return null; }

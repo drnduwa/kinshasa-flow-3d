@@ -40,6 +40,7 @@ const SAMPLES: Array<[Room, string, string, number]> = [
 ];
 
 export class Community {
+  private dirtyDays = new Set<string>();
   constructor(private db: DatabaseSync, now = Date.now()) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, commune TEXT NOT NULL DEFAULT '',
@@ -106,6 +107,7 @@ export class Community {
 
   count(what: string, now: number, by = 1) {
     this.db.prepare('INSERT INTO counters (day, what, n) VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = n + excluded.n').run(day(now), what, by);
+    this.dirtyDays.add(day(now));
   }
   counts(now: number) {
     const today = day(now);
@@ -123,7 +125,21 @@ export class Community {
       vehicles: this.db.prepare('SELECT vehicle, COUNT(*) AS n FROM members GROUP BY vehicle ORDER BY n DESC').all() as Array<{ vehicle: string; n: number }>,
     };
   }
+
+  /** Days whose counters changed since the last call, to keep for good. */
+  takeCounters(): Array<{ day: string; counts: Record<string, number> }> {
+    const out = [...this.dirtyDays].map(d => ({ day: d, counts: Object.fromEntries((this.db.prepare('SELECT what, n FROM counters WHERE day = ?').all(d) as Array<{ what: string; n: number }>).map(r => [r.what, r.n])) }));
+    this.dirtyDays.clear();
+    return out;
+  }
+  keepCounters(list: Array<{ day: string }>) { for (const d of list) this.dirtyDays.add(d.day); }
+  /** Load saved counters back after a restart (the larger count wins). */
+  restoreCounters(list: Array<{ day: string; counts: Record<string, number> }>) {
+    const up = this.db.prepare('INSERT INTO counters (day, what, n) VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = MAX(n, excluded.n)');
+    for (const d of list) for (const [what, n] of Object.entries(d.counts)) if (Number.isFinite(n)) up.run(d.day, what, n);
+  }
 }
+
 
 interface Row { id: string; name: string; email: string; commune: string; vehicle: string; pass: string; created: number }
 interface MsgRow { id: string; room: string; member: string; name: string; text: string; created: number; sample: number }

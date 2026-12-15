@@ -17,7 +17,7 @@ const VEH: Record<string, string> = { car: '🚗 Voiture', taxi: '🚕 Taxi', mo
 const lvlOf = (v: number): Level => v < 30 ? 'fluide' : v < 55 ? 'modere' : v < 78 ? 'bouchon' : 'bloque';
 
 interface Inc { id: string; kind: string; lat: number; lng: number; createdAt: number }
-interface Stats { congestion: number; hour: number; curve: number[]; demoTraffic: boolean;
+interface Stats { congestion: number; hour: number; curve: number[]; demoTraffic: boolean; estimate?: boolean; learned?: { hours: number; full: number; trips: number };
   hotspots: Array<{ name: string; lat: number; lng: number; ratio: number; level: Level; reports: number }>;
   reports: { open: number; byKind: Record<string, number>; latest: Inc[] };
   community: { members: number; messages: number; today: Record<string, number>; week: Array<{ day: string; what: string; n: number }>; communes: Array<{ commune: string; n: number }>; vehicles: Array<{ vehicle: string; n: number }> } }
@@ -64,7 +64,8 @@ async function refresh() {
   $('#kRt').textContent = String(td.route ?? 0);
   let peak = s.hour; for (let h = s.hour; h < 24; h++) if (s.curve[h] > s.curve[peak]) peak = h;
   $('#kPeak').textContent = `${peak}h`; $('#kPeakD').textContent = `indice prévu ${s.curve[peak]}/100`;
-  // Curve
+  // Curve: Kinshasa's usual rush hours, moving towards what members' trips measured as they build up.
+  $('#curveNote').textContent = s.estimate === false ? `mesurée · ${s.learned?.trips ?? 0} trajets` : s.learned?.hours ? `estimation · apprend de ${s.learned.trips} trajets` : 'estimation';
   const W = 520, H = 170, pts = s.curve.map((y, i) => [12 + i * ((W - 24) / 23), H - 22 - (y / 100) * (H - 40)]);
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
   $('#curve').innerHTML = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4444" stop-opacity=".5"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></linearGradient></defs>

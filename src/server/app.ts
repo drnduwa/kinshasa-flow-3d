@@ -18,10 +18,14 @@ import { identity, type Caller } from './identity.ts';
 import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleTraffic } from './google-traffic.ts';
+import { Persistence, type DocStore } from './persist.ts';
+import { hourOfWeek } from './geo.ts';
 import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
 
+declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
+
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -42,13 +46,16 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, docs = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
   const incidents = new Incidents(store.db);
   const reportsBy = new Map<string, number[]>();   // per address: times of recent reports, to stop floods
   const community = new Community(store.db, now());
+  /** Keeps traffic data, reports and counters in Firestore when it is set up (see persist.ts). */
+  const persistence = docs ? new Persistence(docs, { store, incidents, community }, { log: m => app.log.warn(m) }) : null;
+  app.decorate('persistence', persistence);
   const wallet = walletIn ?? sqliteWallet(store.db);
   const who = identity(community, publicConfig.firebase?.projectId ?? null);
   const guestUse = new Map<string, number[]>();   // per address: free uses without an account, per day
@@ -454,8 +461,19 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     // City congestion index (0–100): the usual Kinshasa curve for this hour, nudged by open reports. An estimate until trips build up.
     const open = incidents.inBox({ w: 15.1, s: -4.6, e: 15.6, n: -4.2 }, t);
     const heavy = open.filter(i => i.kind === 'accident' || i.kind === 'flood').length;
-    const load = Math.min(1, cityLoad(c.min, c.dow) + Math.min(0.15, heavy * 0.03 + open.length * 0.005));
-    const curve = Array.from({ length: 24 }, (_, h) => Math.round(100 * cityLoad(h * 60 + 30, c.dow)));
+    // The curve learns from members' trips kept over the last 6 weeks: each hour moves from Kinshasa's usual rush hours
+    // towards what trips measured, fully once 30 trips back that hour of the week. Until then it stays an estimate.
+    const hist = store.cityHistory(t), dayStart = t - (c.min % 1440) * 60_000;
+    const hourLoad = (h: number) => {
+      const base = cityLoad(h * 60 + 30, c.dow), m = hist.get(hourOfWeek(dayStart + h * 3_600_000));
+      if (!m) return { v: base, w: 0 };
+      const w = Math.min(1, m.trips / 30), measured = Math.max(0, Math.min(1, (1 - m.ratio) / 0.7));
+      return { v: (1 - w) * base + w * measured, w };
+    };
+    const hours = Array.from({ length: 24 }, (_, h) => hourLoad(h)), nowH = Math.floor(c.min / 60);
+    const load = Math.min(1, hours[nowH].v + Math.min(0.15, heavy * 0.03 + open.length * 0.005));
+    const curve = hours.map(x => Math.round(100 * x.v));
+    const learned = { hours: hours.filter(x => x.w > 0).length, full: hours.filter(x => x.w >= 1).length, trips: [...hist.values()].reduce((a, m) => a + m.trips, 0) };
     const factor: Record<string, number> = { 'limete-echangeur': 1.35, 'lumumba-pascal': 1.25, 'kalamu-victoire': 1.2, 'matadi-upn': 1.15, 'bypass-triangle': 1.05, 'universite-pontgabu': 1.1, 'kintambo-magasin': 1.0, 'mandela-30juin': 0.85, 'ndjili-aeroport': 0.8 };
     const hotspots = PLACES.map(p => {
       const near = open.filter(i => Math.abs(i.lat - p.lat) < 0.01 && Math.abs(i.lng - p.lng) < 0.01).length;
@@ -464,7 +482,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     }).sort((a, b) => a.ratio - b.ratio);
     const byKind: Record<string, number> = {};
     for (const i of open) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
-    return { at: t, hour: Math.floor(c.min / 60), congestion: Math.round(load * 100), curve, estimate: true, hotspots,
+    return { at: t, hour: Math.floor(c.min / 60), congestion: Math.round(load * 100), curve, estimate: hours[nowH].w < 1, learned, hotspots,
       reports: { open: open.length, byKind, latest: open.slice(0, 8) }, community: community.counts(t), demoTraffic, ai: !!geminiKey };
   }
 
