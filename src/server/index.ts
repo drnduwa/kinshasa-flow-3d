@@ -71,6 +71,8 @@ setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 if (app.persistence) {
   try { const r = await app.persistence.load(Date.now()); console.warn(`Traffic data loaded from Firestore: ${r.hours} segment-hours, ${r.segments} segments, ${r.reports} reports, ${r.days} days of counters`); }
   catch (e) { console.error('Loading saved traffic data failed:', (e as Error).message); }
+  // On a deploy, the old server saves its last changes just after this one has started: load once more a little later.
+  setTimeout(() => void app.persistence!.load(Date.now()).then(r => console.warn(`Traffic data loaded again: ${r.hours} segment-hours, ${r.reports} reports`)).catch(() => {}), 90_000).unref();
   setInterval(() => void app.persistence!.flush(Date.now()).then(n => { if (n) console.warn(`Traffic data saved: ${n} documents`); }), 5 * 60_000).unref();
   // Render stops the server with SIGTERM on each deploy or restart: save what is pending first.
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => {

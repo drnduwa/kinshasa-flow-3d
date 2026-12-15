@@ -40,7 +40,8 @@ const SAMPLES: Array<[Room, string, string, number]> = [
 ];
 
 export class Community {
-  private dirtyDays = new Set<string>();
+  /** Counts added since the last save, per day, so saves add to the stored totals instead of replacing them. */
+  private pending = new Map<string, Record<string, number>>();
   constructor(private db: DatabaseSync, now = Date.now()) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, commune TEXT NOT NULL DEFAULT '',
@@ -107,7 +108,7 @@ export class Community {
 
   count(what: string, now: number, by = 1) {
     this.db.prepare('INSERT INTO counters (day, what, n) VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = n + excluded.n').run(day(now), what, by);
-    this.dirtyDays.add(day(now));
+    const d = this.pending.get(day(now)) ?? {}; d[what] = (d[what] ?? 0) + by; this.pending.set(day(now), d);
   }
   counts(now: number) {
     const today = day(now);
@@ -126,13 +127,15 @@ export class Community {
     };
   }
 
-  /** Days whose counters changed since the last call, to keep for good. */
+  /** Counts added since the last call, per day; the saved totals are increased by these. */
   takeCounters(): Array<{ day: string; counts: Record<string, number> }> {
-    const out = [...this.dirtyDays].map(d => ({ day: d, counts: Object.fromEntries((this.db.prepare('SELECT what, n FROM counters WHERE day = ?').all(d) as Array<{ what: string; n: number }>).map(r => [r.what, r.n])) }));
-    this.dirtyDays.clear();
+    const out = [...this.pending].map(([d, counts]) => ({ day: d, counts }));
+    this.pending.clear();
     return out;
   }
-  keepCounters(list: Array<{ day: string }>) { for (const d of list) this.dirtyDays.add(d.day); }
+  keepCounters(list: Array<{ day: string; counts: Record<string, number> }>) {
+    for (const x of list) { const d = this.pending.get(x.day) ?? {}; for (const [w, n] of Object.entries(x.counts)) d[w] = (d[w] ?? 0) + n; this.pending.set(x.day, d); }
+  }
   /** Load saved counters back after a restart (the larger count wins). */
   restoreCounters(list: Array<{ day: string; counts: Record<string, number> }>) {
     const up = this.db.prepare('INSERT INTO counters (day, what, n) VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = MAX(n, excluded.n)');

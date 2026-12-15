@@ -83,3 +83,17 @@ test('Google answers are shared through the saved cache, so a restart makes no n
   await googleTraffic({ key: 'k', fetch: f, shared: docCache(docs) }).along([-4.33, 15.30], [-4.33, 15.31], T0 + 20 * 60_000);
   assert.equal(calls, 2, 'after 15 minutes Google is asked again');
 });
+
+test('two servers running side by side during a deploy add to the day counters instead of replacing them', async () => {
+  const docs = memoryDocs();
+  const now = T0;
+  const old = buildApp({ store: new Store(), osrm: fakeOsrm, salt: 'test-salt-0123456789', now: () => now, docs });
+  const neu = buildApp({ store: new Store(), osrm: fakeOsrm, salt: 'test-salt-0123456789', now: () => now, docs });
+  await old.persistence!.load(now); await neu.persistence!.load(now);
+  for (let i = 0; i < 3; i++) await old.inject({ method: 'POST', url: '/api/count', payload: { what: 'signup' } });
+  await neu.inject({ method: 'POST', url: '/api/count', payload: { what: 'signup' } });
+  await neu.persistence!.flush(now); await old.persistence!.flush(now);
+  const third = buildApp({ store: new Store(), osrm: fakeOsrm, salt: 'test-salt-0123456789', now: () => now, docs });
+  await third.persistence!.load(now);
+  assert.equal((await third.inject('/api/stats')).json().community.members, 4);
+});

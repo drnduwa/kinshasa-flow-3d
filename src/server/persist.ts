@@ -12,7 +12,8 @@ import type { Community } from './community.ts';
 
 /** The few document operations needed, so tests can use a memory copy instead of Firestore. */
 export interface DocStore {
-  write(ops: Array<{ col: string; id: string; data: Record<string, unknown> | null }>): Promise<void>;   // null deletes
+  /** null deletes; with add, the numbers under `counts` are added to what is stored instead of replacing it. */
+  write(ops: Array<{ col: string; id: string; data: Record<string, unknown> | null; add?: boolean }>): Promise<void>;
   since(col: string, field: string, from: number, limit: number): Promise<Array<Record<string, unknown>>>;
   before(col: string, field: string, until: number, limit: number): Promise<string[]>;
   all(col: string, limit: number): Promise<Array<Record<string, unknown>>>;
@@ -24,7 +25,16 @@ export function memoryDocs(): DocStore & { data: Map<string, Map<string, Record<
   const c = (col: string) => { if (!data.has(col)) data.set(col, new Map()); return data.get(col)!; };
   return {
     data,
-    async write(ops) { for (const o of ops) if (o.data) c(o.col).set(o.id, structuredClone(o.data)); else c(o.col).delete(o.id); },
+    async write(ops) {
+      for (const o of ops) {
+        if (!o.data) { c(o.col).delete(o.id); continue; }
+        if (o.add) {
+          const cur = c(o.col).get(o.id) ?? { ...o.data, counts: {} }, counts = { ...(cur.counts as Record<string, number>) };
+          for (const [k, n] of Object.entries(o.data.counts as Record<string, number>)) counts[k] = (counts[k] ?? 0) + n;
+          c(o.col).set(o.id, { ...cur, counts });
+        } else c(o.col).set(o.id, structuredClone(o.data));
+      }
+    },
     async since(col, f, from, limit) { return [...c(col).values()].filter(d => Number(d[f]) >= from).slice(0, limit).map(d => structuredClone(d)); },
     async before(col, f, until, limit) { return [...c(col).entries()].filter(([, d]) => Number(d[f]) < until).slice(0, limit).map(([id]) => id); },
     async all(col, limit) { return [...c(col).values()].slice(0, limit).map(d => structuredClone(d)); },
@@ -34,14 +44,19 @@ export function memoryDocs(): DocStore & { data: Map<string, Map<string, Record<
 
 export async function firestoreDocs(serviceAccountJson: string): Promise<DocStore> {
   const { initializeApp, cert, getApps } = await import('firebase-admin/app');
-  const { getFirestore } = await import('firebase-admin/firestore');
+  const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
   const app = getApps()[0] ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
   const db = getFirestore(app);
   return {
     async write(ops) {
       for (let i = 0; i < ops.length; i += 400) {
         const b = db.batch();
-        for (const o of ops.slice(i, i + 400)) { const ref = db.collection(o.col).doc(o.id); if (o.data) b.set(ref, o.data); else b.delete(ref); }
+        for (const o of ops.slice(i, i + 400)) {
+          const ref = db.collection(o.col).doc(o.id);
+          if (!o.data) b.delete(ref);
+          else if (o.add) b.set(ref, { ...o.data, counts: Object.fromEntries(Object.entries(o.data.counts as Record<string, number>).map(([k, n]) => [k, FieldValue.increment(n)])) }, { merge: true });
+          else b.set(ref, o.data);
+        }
         await b.commit();
       }
     },
@@ -87,7 +102,7 @@ export class Persistence {
       ...t.segments.map(s => ({ col: COL.segs, id: safeId(s.seg), data: { ...s } as Record<string, unknown> })),
       ...t.hours.map(h => ({ col: COL.hours, id: safeId(`${h.seg}_${h.hour}_${h.vehicle}`), data: { ...h } as Record<string, unknown> })),
       ...inc.map(i => ({ col: COL.reports, id: safeId(i.id), data: { ...i } as Record<string, unknown> })),
-      ...cnt.map(c => ({ col: COL.counters, id: c.day, data: { ...c } as Record<string, unknown> })),
+      ...cnt.map(c => ({ col: COL.counters, id: c.day, data: { ...c } as Record<string, unknown>, add: true })),
     ];
     const back = () => { this.parts.store.keepChanges(t); this.parts.incidents.keepChanges(inc); this.parts.community.keepCounters(cnt); };
     if (!ops.length) return 0;
