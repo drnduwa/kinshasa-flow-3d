@@ -65,7 +65,7 @@ export function localAnswer(q: string, c: AssistantContext): string {
 }
 
 /** The answer from Gemini, or null when it is not set up or fails (the caller then uses localAnswer). */
-export async function geminiAnswer(q: string, c: AssistantContext, key: string | undefined, model = process.env.GEMINI_MODEL || 'gemini-flash-latest'): Promise<string | null> {
+export async function geminiAnswer(q: string, c: AssistantContext, key: string | undefined, model = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest'): Promise<string | null> {
   if (!key) return null;
   const sys = `Tu es K-Flow, l'assistant de l'application Kinshasa Flow : un chauffeur kinois qui connaît chaque rue de Kinshasa.
 Réponds ${c.lang === 'ln' ? 'en lingala de Kinshasa (avec quelques mots français comme le font les Kinois)' : 'en français, avec quelques mots de lingala comme les Kinois'}.
@@ -74,21 +74,36 @@ Utilise SEULEMENT les données ci-dessous. N'invente ni accident, ni durée, ni 
 S'il y a un itinéraire, donne le temps, le retard dû aux bouchons, et dis que l'itinéraire s'ouvre sur la carte.
 ${c.flash ? 'Écris un flash radio de 20 secondes sur le trafic de la ville maintenant, qui finit par « Keba na nzela, ndeko ! ».' : ''}
 Si la question ne concerne pas la route, les transports ou Kinshasa, réponds poliment que tu aides pour le trafic à Kinshasa.`;
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(12_000),
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sys }] },
-        contents: [{ role: 'user', parts: [{ text: `Données de l'app (JSON) :\n${JSON.stringify(c)}\n\nQuestion : ${q.slice(0, 500)}` }] }],
-        // Newer Flash models think before answering and that counts against the limit, so leave room for both.
-        generationConfig: { temperature: 0.5, maxOutputTokens: 2048 },
-      }),
-    });
-    if (!r.ok) { console.warn('Gemini', r.status, (await r.text()).slice(0, 300)); return null; }
-    const j = await r.json() as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: unknown; modelVersion?: string };
-    const text = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
-    if (!text) console.warn('Gemini empty answer', j.modelVersion ?? model, j.candidates?.[0]?.finishReason ?? 'no candidate', JSON.stringify(j.promptFeedback ?? null).slice(0, 200));
-    return text || null;
-  } catch (e) { console.warn('Gemini failed', (e as Error).message); return null; }
+  const user = `Données de l'app (JSON) :\n${JSON.stringify(c)}\n\nQuestion : ${q.slice(0, 500)}`;
+  // A driver waits for the answer: a light model with its thinking turned off answers in a second or two.
+  // If the model refuses that setting, ask again without it; if the model name is unknown, fall back to Flash.
+  const tries: Array<{ model: string; think: boolean }> = [{ model, think: false }, { model, think: true }];
+  if (!process.env.GEMINI_MODEL) tries.push({ model: 'gemini-flash-latest', think: false });
+  const until = Date.now() + 20_000;
+  for (const t of tries) {
+    const left = until - Date.now();
+    if (left < 2_000) break;
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(t.model)}:generateContent`, {
+        method: 'POST', signal: AbortSignal.timeout(Math.min(left, 12_000)),
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: [{ role: 'user', parts: [{ text: user }] }],
+          generationConfig: { temperature: 0.5, maxOutputTokens: 1024, ...(t.think ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
+        }),
+      });
+      if (!r.ok) {
+        const body = (await r.text()).slice(0, 300);
+        console.warn('Gemini', t.model, t.think ? 'default' : 'no-thinking', r.status, body);
+        if (r.status === 400 || r.status === 404) continue;   // setting or model not accepted: try the next way
+        return null;                                         // key, quota or billing: no point asking again
+      }
+      const j = await r.json() as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: unknown; modelVersion?: string };
+      const text = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
+      if (text) return text;
+      console.warn('Gemini empty answer', j.modelVersion ?? t.model, j.candidates?.[0]?.finishReason ?? 'no candidate', JSON.stringify(j.promptFeedback ?? null).slice(0, 200));
+    } catch (e) { console.warn('Gemini failed', t.model, (e as Error).message); }
+  }
+  return null;
 }
