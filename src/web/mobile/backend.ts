@@ -4,7 +4,8 @@
  * so the demo works before the Firebase project exists.
  */
 export interface User { id: string; name: string; email: string; commune: string; vehicle: string; createdAt: number }
-export interface ChatMessage { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample?: boolean }
+export interface MediaRef { id: string; kind: 'image' | 'voice'; durS: number | null }
+export interface ChatMessage { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample?: boolean; media?: MediaRef | null }
 export interface SignUp { name: string; email: string; password: string; commune: string; vehicle: string }
 export type FirebaseSettings = Record<string, string>;
 
@@ -17,7 +18,7 @@ export interface Backend {
   signOut(): Promise<void>;
   /** Calls back with the room's latest messages whenever they change; returns a stop function. */
   watchRoom(room: string, cb: (msgs: ChatMessage[]) => void): () => void;
-  send(room: string, user: User, text: string): Promise<void>;
+  send(room: string, user: User, text: string, media?: MediaRef | null): Promise<void>;
   memberCount?(): Promise<number>;
   /** Header that tells the server who is calling (empty for a visitor). */
   auth(): Promise<Record<string, string>>;
@@ -57,7 +58,7 @@ export function localBackend(): Backend {
       void tick();
       return () => { stop = true; };
     },
-    async send(room, _user, text) { await call('/api/chat', { room, text }); },
+    async send(room, _user, text, media) { await call('/api/chat', { room, text, media: media ?? undefined }); },
     async auth(): Promise<Record<string, string>> { const t = localStorage.getItem(key); return t ? { authorization: `Bearer ${t}` } : {}; },
   };
 }
@@ -122,8 +123,8 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
       const q = F.query(F.collection(db, 'rooms', room, 'messages'), F.orderBy('createdAt', 'desc'), F.limit(80));
       return F.onSnapshot(q, snap => { live = snap.docs.map(d => ({ id: d.id, room, ...(d.data() as Omit<ChatMessage, 'id' | 'room'>) })).reverse(); emit(); }, () => emit());
     },
-    async send(room, user, text) {
-      await F.addDoc(F.collection(db, 'rooms', room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now() });
+    async send(room, user, text, media) {
+      await F.addDoc(F.collection(db, 'rooms', room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now(), ...(media ? { media } : {}) });
       void count('message');
     },
     async memberCount() { const s = await F.getCountFromServer(F.collection(db, 'users')); return s.data().count; },

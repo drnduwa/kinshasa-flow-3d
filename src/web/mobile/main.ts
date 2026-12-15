@@ -9,7 +9,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { demoColouredClasses, demoLevelExpression } from '../traffic-sim.ts';
 import { LEVELS, type Level, type ServedRoute } from '../../shared/traffic.ts';
 import { forecastLevel } from '../../shared/forecast.ts';
-import { AuthError, pickBackend, type Backend, type ChatMessage, type User } from './backend.ts';
+import { AuthError, pickBackend, type Backend, type ChatMessage, type MediaRef, type User } from './backend.ts';
 import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
 import { showWelcome, WORDMARK } from './welcome.ts';
 import { aiPanel } from './ai.ts';
@@ -422,12 +422,23 @@ function openRoom(r: string) {
   room = r; renderRooms(); soc.inRoom(r); stopRoom?.(); $('#msgs').innerHTML = `<p class="muted small" style="text-align:center">${t('loading')}</p>`;
   stopRoom = backend.watchRoom(r, renderMsgs);
 }
+function mediaHtml(m: ChatMessage): string {
+  const md = m.media, id = md && /^[A-Za-z0-9_-]{8,20}$/.test(md.id) ? md.id : null;
+  if (id && md!.kind === 'image') return `<img class="pic" src="/api/media/${id}" loading="lazy" alt="${esc(t('chat.photo'))}">`;
+  if (id && md!.kind === 'voice') return `<audio controls preload="none" src="/api/media/${id}"></audio><div class="dur">🎤 ${fmtDur(md!.durS ?? 0)}</div>`;
+  return `<div class="x">${esc(m.text)}</div>`;
+}
+const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+$('#msgs').addEventListener('click', e => {
+  const img = (e.target as HTMLElement).closest<HTMLImageElement>('img.pic'); if (!img) return;
+  const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${img.src}" alt="">`; z.onclick = () => z.remove(); document.body.append(z);
+});
 function renderMsgs(msgs: ChatMessage[]) {
   const box = $('#msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = msgs.map(m => {
     const mine = user && m.userId === user.id;
     const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date(m.createdAt));
-    return `<div class="msgrow${mine ? ' mine' : ''}">${soc.avatar(m.sample ? null : uidOf(m.userId), initials(m.name))}<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div><div class="x">${esc(m.text)}</div></div></div>`;
+    return `<div class="msgrow${mine ? ' mine' : ''}">${soc.avatar(m.sample ? null : uidOf(m.userId), initials(m.name))}<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div>${mediaHtml(m)}</div></div>`;
   }).join('') || `<p class="muted small" style="text-align:center">💬</p>`;
   if (atEnd || msgs.at(-1)?.userId === user?.id) box.scrollTop = box.scrollHeight;
 }
@@ -438,6 +449,64 @@ $('#compose').addEventListener('submit', async e => {
   inp.value = '';
   try { await backend.send(room, user, text); } catch { inp.value = text; toast(t('auth.err.other')); }
 });
+// Pictures and voice notes: the file goes to the server first, then a message that points to it.
+async function sendMedia(kind: 'image' | 'voice', data: string, durS: number | null) {
+  if (!user) { toast(t('chat.signin')); return; }
+  toast(t('chat.sending'));
+  const r = await fetch('/api/media', { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ kind, data, durS }) });
+  if (!r.ok) { const e = await r.json().catch(() => ({})) as { error?: string }; toast(t(e.error === 'too_big' || e.error === 'too_long' ? 'chat.big' : e.error === 'too_many' ? 'chat.many' : e.error === 'signin' ? 'chat.signin' : 'auth.err.other')); return; }
+  const { media } = await r.json() as { media: MediaRef };
+  const label = kind === 'image' ? `📷 ${t('chat.photo')}` : `🎤 ${t('chat.voice')} (${fmtDur(durS ?? 0)})`;
+  try { await backend.send(room, user, label, media); } catch { toast(t('auth.err.other')); }
+}
+/** Shrink a picture on the phone before it is sent: longest side 1280 px, JPEG. */
+async function shrinkPhoto(f: File): Promise<string> {
+  const bmp = await createImageBitmap(f).catch(() => null);
+  const src: CanvasImageSource & { width: number; height: number } = bmp ?? await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(f); });
+  for (const [max, q] of [[1280, .72], [1024, .65], [800, .6]] as const) {
+    const k = Math.min(1, max / Math.max(src.width, src.height)), c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', q);
+    if (url.length * .75 < 420_000 || max === 800) return url;
+  }
+  throw new Error('unreachable');
+}
+$('#photoBtn').onclick = () => { if (!user) { toast(t('chat.signin')); return; } $<HTMLInputElement>('#photoIn').click(); };
+$<HTMLInputElement>('#photoIn').onchange = async e => {
+  const inp = e.target as HTMLInputElement, f = inp.files?.[0]; inp.value = ''; if (!f) return;
+  try { await sendMedia('image', await shrinkPhoto(f), null); } catch { toast(t('auth.err.other')); }
+};
+let rec: { mr: MediaRecorder; chunks: Blob[]; start: number; timer: number; stop: number; cancel: boolean } | null = null;
+const VOICE_MAX = 60;
+function endRec(cancel: boolean) { if (!rec) return; rec.cancel = cancel; clearInterval(rec.timer); clearTimeout(rec.stop); if (rec.mr.state !== 'inactive') rec.mr.stop(); }
+$('#micBtn').onclick = async () => {
+  if (!user) { toast(t('chat.signin')); return; }
+  if (rec) { endRec(false); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast(t('chat.nomic')); return; }
+  let stream: MediaStream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { toast(t('chat.mic')); return; }
+  const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'].find(x => MediaRecorder.isTypeSupported?.(x));
+  const mr = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32_000 });
+  const r = rec = { mr, chunks: [] as Blob[], start: Date.now(), timer: 0, stop: 0, cancel: false };
+  mr.ondataavailable = ev => { if (ev.data.size) r.chunks.push(ev.data); };
+  mr.onstop = async () => {
+    stream.getTracks().forEach(tr => tr.stop()); rec = null; $('#recBar').hidden = true; $('#compose').hidden = false;
+    const durS = Math.min(VOICE_MAX, (Date.now() - r.start) / 1000);
+    if (r.cancel || durS < 1) return;
+    const blob = new Blob(r.chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] });
+    const data = await new Promise<string>(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).replace(/^data:([^;,]+)(;[^,]*)?;base64,/, 'data:$1;base64,')); fr.readAsDataURL(blob); });
+    await sendMedia('voice', data, Math.round(durS)).catch(() => toast(t('auth.err.other')));
+  };
+  mr.start(1000);
+  $('#recHint').textContent = t('chat.rec'); $('#recCancel').textContent = t('chat.cancel'); $('#recTime').textContent = '0:00';
+  $('#recBar').hidden = false; $('#compose').hidden = true;
+  r.timer = window.setInterval(() => { $('#recTime').textContent = `${fmtDur((Date.now() - r.start) / 1000)} / 1:00`; }, 250);
+  r.stop = window.setTimeout(() => endRec(false), VOICE_MAX * 1000);
+};
+$('#recStop').onclick = () => endRec(false);
+$('#recCancel').onclick = () => endRec(true);
+
 $('#shareTraffic').onclick = () => {
   const at = myPos && inKin(myPos) ? myPos : GOMBE;
   const near = stats?.hotspots.slice().sort((a, b) => Math.hypot(a.lng - at[0], a.lat - at[1]) - Math.hypot(b.lng - at[0], b.lat - at[1]))[0];

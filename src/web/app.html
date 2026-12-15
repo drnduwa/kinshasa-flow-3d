@@ -156,7 +156,20 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .compose{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--bg)}
 .compose input{flex:1;height:46px;border-radius:999px;border:1px solid var(--line);background:var(--panel);padding:0 16px;outline:none}
 .compose button.send{width:46px;height:46px;border-radius:50%;background:var(--yel);color:#0b1622;display:grid;place-items:center;flex:none}
-.compose button.share{width:46px;height:46px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.compose button.share{width:42px;height:46px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.compose{gap:6px}.compose input{min-width:0;padding:0 12px}
+.msg img.pic{display:block;max-width:100%;max-height:260px;border-radius:12px;margin-top:6px;cursor:zoom-in;background:#0003}
+.msg audio{display:block;width:230px;max-width:100%;height:40px;margin-top:6px}
+.msg .dur{font-size:11.5px;color:var(--mute)}
+.recbar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line);background:#2a1212}
+.recbar .dot{width:12px;height:12px;border-radius:50%;background:#ef4444;animation:blink 1s infinite}
+.recbar #recTime{font-weight:700;font-variant-numeric:tabular-nums}
+.recbar #recHint{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recbar .ghost{background:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--fg)}
+.recbar .recstop{width:42px;height:42px;border-radius:50%;background:#ef4444;color:#fff;display:grid;place-items:center}
+@keyframes blink{50%{opacity:.25}}
+.compose[hidden],.recbar[hidden]{display:none}
+.zoom{position:fixed;inset:0;background:#000d;display:grid;place-items:center;z-index:99}.zoom img{max-width:96vw;max-height:92vh;border-radius:8px}
 
 /* ───── Me ───── */
 .me-card{padding:20px;text-align:center;background:linear-gradient(160deg,#17314d,#122438)}
@@ -255,8 +268,9 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
   <section class="screen" id="s-chat" hidden>
     <div class="chat-head"><div style="display:flex;align-items:center;gap:10px"><h1 style="font-size:21px" data-t="tab.chat"></h1><span class="online" id="online"><i></i><span></span></span></div><div class="rooms" id="rooms"></div></div>
     <div class="msgs" id="msgs"></div>
-    <form class="compose" id="compose"><button type="button" class="share" id="shareTraffic" title=""><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
-      <input id="msgIn" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="send" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
+    <div class="recbar" id="recBar" hidden><span class="dot"></span><span id="recTime">0:00</span><span class="muted small" id="recHint"></span><button type="button" class="ghost" id="recCancel"></button><button type="button" class="recstop" id="recStop" aria-label="stop"><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg></button></div>
+    <form class="compose" id="compose"><input type="file" id="photoIn" accept="image/*" hidden><button type="button" class="share" id="photoBtn" aria-label="photo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.1" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button type="button" class="share" id="shareTraffic" title=""><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
+      <input id="msgIn" maxlength="500" autocomplete="off" enterkeyhint="send"><button type="button" class="share" id="micBtn" aria-label="voice"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.1" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="send" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
   </section>
 
   <!-- Profile -->

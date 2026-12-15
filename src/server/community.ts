@@ -11,7 +11,8 @@ export const ROOMS = ['kinshasa', 'gombe', 'limete', 'lemba', 'ngaliema', 'masin
 export type Room = typeof ROOMS[number];
 
 export interface Member { id: string; name: string; email: string; commune: string; vehicle: string; createdAt: number }
-export interface Message { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample: boolean }
+export interface MediaRef { id: string; kind: 'image' | 'voice'; durS: number | null }
+export interface Message { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample: boolean; media?: MediaRef | null }
 
 const day = (t: number) => new Date(t + 3_600_000).toISOString().slice(0, 10);   // Kinshasa day (UTC+1)
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -51,6 +52,7 @@ export class Community {
         created INTEGER NOT NULL, sample INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS messages_room ON messages (room, created);
       CREATE TABLE IF NOT EXISTS counters (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what));`);
+    if (!(db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>).some(c => c.name === 'media')) db.exec('ALTER TABLE messages ADD COLUMN media TEXT');
     const has = db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number };
     if (!has.n) {
       const ins = db.prepare('INSERT INTO messages (id, room, member, name, text, created, sample) VALUES (?, ?, ?, ?, ?, ?, 1)');
@@ -98,12 +100,12 @@ export class Community {
     return (this.db.prepare('SELECT * FROM (SELECT * FROM messages WHERE room = ? AND created > ? ORDER BY created DESC LIMIT ?) ORDER BY created')
       .all(room, after, limit) as unknown as MsgRow[]).map(toMessage);
   }
-  post(room: Room, m: Member, textIn: string, now: number): Message {
+  post(room: Room, m: Member, textIn: string, now: number, media: MediaRef | null = null): Message {
     const text = textIn.replace(/\s+/g, ' ').trim().slice(0, 500);
     const id = crypto.randomUUID().slice(0, 12);
-    this.db.prepare('INSERT INTO messages (id, room, member, name, text, created) VALUES (?, ?, ?, ?, ?, ?)').run(id, room, m.id, m.name, text, now);
+    this.db.prepare('INSERT INTO messages (id, room, member, name, text, created, media) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, room, m.id, m.name, text, now, media ? JSON.stringify(media) : null);
     this.count('message', now);
-    return { id, room, userId: m.id, name: m.name, text, createdAt: now, sample: false };
+    return { id, room, userId: m.id, name: m.name, text, createdAt: now, sample: false, media };
   }
 
   count(what: string, now: number, by = 1) {
@@ -145,6 +147,6 @@ export class Community {
 
 
 interface Row { id: string; name: string; email: string; commune: string; vehicle: string; pass: string; created: number }
-interface MsgRow { id: string; room: string; member: string; name: string; text: string; created: number; sample: number }
+interface MsgRow { id: string; room: string; member: string; name: string; text: string; created: number; sample: number; media: string | null }
 const toMember = (r: Row): Member => ({ id: r.id, name: r.name, email: r.email, commune: r.commune, vehicle: r.vehicle, createdAt: r.created });
-const toMessage = (r: MsgRow): Message => ({ id: r.id, room: r.room, userId: r.member, name: r.name, text: r.text, createdAt: r.created, sample: !!r.sample });
+const toMessage = (r: MsgRow): Message => ({ id: r.id, room: r.room, userId: r.member, name: r.name, text: r.text, createdAt: r.created, sample: !!r.sample, media: r.media ? JSON.parse(r.media) as MediaRef : null });

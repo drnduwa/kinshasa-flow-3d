@@ -19,6 +19,7 @@ import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TO
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleTraffic } from './google-traffic.ts';
 import { Persistence, type DocStore } from './persist.ts';
+import { docsMedia, parseMedia, sqliteMedia, type MediaFile } from './media.ts';
 import { hourOfWeek } from './geo.ts';
 import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
 
@@ -56,6 +57,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   /** Keeps traffic data, reports and counters in Firestore when it is set up (see persist.ts). */
   const persistence = docs ? new Persistence(docs, { store, incidents, community }, { log: m => app.log.warn(m) }) : null;
   app.decorate('persistence', persistence);
+  const media = docs ? docsMedia(docs) : sqliteMedia(store.db);
+  const mediaBy = new Map<string, number[]>();   // per member: times of recent uploads
   const wallet = walletIn ?? sqliteWallet(store.db);
   const who = identity(community, publicConfig.firebase?.projectId ?? null);
   const guestUse = new Map<string, number[]>();   // per address: free uses without an account, per day
@@ -254,16 +257,47 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (!ROOMS.includes(room as Room)) return reply.code(400).send({ error: 'room' });
     return { room, messages: community.messages(room, Number(req.query.after) || 0) };
   });
-  app.post<{ Body: { room?: string; text?: string } }>('/api/chat', async (req, reply) => {
+  app.post<{ Body: { room?: string; text?: string; media?: { id?: string; kind?: string; durS?: number } } }>('/api/chat', async (req, reply) => {
     const m = community.me(bearer(req.headers.authorization));
     if (!m) return reply.code(401).send({ error: 'signin' });
     const room = req.body?.room ?? 'kinshasa', text = String(req.body?.text ?? '').trim();
+    const md = req.body?.media, mediaRef = md && typeof md.id === 'string' && (md.kind === 'image' || md.kind === 'voice')
+      ? { id: md.id.slice(0, 20), kind: md.kind as 'image' | 'voice', durS: Number.isFinite(md.durS) ? Math.round(md.durS!) : null } : null;
     if (!ROOMS.includes(room as Room) || !text) return reply.code(400).send({ error: 'room and text' });
     const t = now(), recent = (chatBy.get(m.id) ?? []).filter(x => t - x < 60_000);
     if (recent.length >= 12) return reply.code(429).send({ error: 'too_many' });
     chatBy.set(m.id, [...recent, t]);
-    return { message: community.post(room as Room, m, text, t) };
+    return { message: community.post(room as Room, m, text, t, mediaRef) };
   });
+  // ───────── Pictures and voice notes in chat (members only) ─────────
+  app.post<{ Body: { kind?: string; data?: string; durS?: number } }>('/api/media', { bodyLimit: 1_200_000 }, async (req, reply) => {
+    const caller = await who(req.headers.authorization);
+    if (!caller) return reply.code(401).send({ error: 'signin' });
+    const t = now(), recent = (mediaBy.get(caller.uid) ?? []).filter(x => t - x < 3_600_000);
+    if (recent.length >= 30) return reply.code(429).send({ error: 'too_many' });
+    const f = parseMedia(req.body?.kind, req.body?.data, req.body?.durS, caller.uid, t);
+    if ('error' in f) return reply.code(400).send(f);
+    await media.save(f);
+    mediaBy.set(caller.uid, [...recent, t]);
+    community.count(f.kind === 'image' ? 'chat:image' : 'chat:voice', t);
+    return { media: { id: f.id, kind: f.kind, durS: f.durS } };
+  });
+  app.get<{ Params: { id: string } }>('/api/media/:id', async (req, reply) => {
+    if (!/^[A-Za-z0-9_-]{8,20}$/.test(req.params.id)) return reply.code(404).send();
+    const f: MediaFile | null = await media.get(req.params.id);
+    if (!f) return reply.code(404).send();
+    const buf = Buffer.from(f.data, 'base64');
+    reply.header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').type(f.mime);
+    // Voice notes are played by the audio player, which asks for byte ranges on some phones.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range && f.kind === 'voice') {
+      const start = range[1] ? Number(range[1]) : 0, end = range[2] ? Math.min(Number(range[2]), buf.length - 1) : buf.length - 1;
+      if (start > end || start >= buf.length) return reply.code(416).header('content-range', `bytes */${buf.length}`).send();
+      return reply.code(206).header('accept-ranges', 'bytes').header('content-range', `bytes ${start}-${end}/${buf.length}`).send(buf.subarray(start, end + 1));
+    }
+    return reply.header('accept-ranges', 'bytes').send(buf);
+  });
+
   /** Counts done by apps that sign in with Firebase, so the dashboard still sees their activity. */
   app.post<{ Body: { what?: string } }>('/api/count', async (req, reply) => {
     const what = req.body?.what;
