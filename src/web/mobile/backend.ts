@@ -103,8 +103,13 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
     },
     async signOut() { await A.signOut(auth); },
     watchRoom(room, cb) {
+      // The example lines kept on the server open each room, so a new chat is not empty; members' messages come from Firestore.
+      let samples: ChatMessage[] = [], live: ChatMessage[] = [];
+      const emit = () => cb([...samples, ...live].sort((a, b) => a.createdAt - b.createdAt));
+      fetch(`/api/chat?room=${encodeURIComponent(room)}`).then(r => r.json())
+        .then((r: { messages: ChatMessage[] }) => { samples = r.messages.filter(m => m.sample); emit(); }).catch(() => {});
       const q = F.query(F.collection(db, 'rooms', room, 'messages'), F.orderBy('createdAt', 'desc'), F.limit(80));
-      return F.onSnapshot(q, snap => cb(snap.docs.map(d => ({ id: d.id, room, ...(d.data() as Omit<ChatMessage, 'id' | 'room'>) })).reverse()), () => cb([]));
+      return F.onSnapshot(q, snap => { live = snap.docs.map(d => ({ id: d.id, room, ...(d.data() as Omit<ChatMessage, 'id' | 'room'>) })).reverse(); emit(); }, () => emit());
     },
     async send(room, user, text) {
       await F.addDoc(F.collection(db, 'rooms', room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now() });
