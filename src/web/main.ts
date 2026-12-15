@@ -61,7 +61,7 @@ fetch(`${API}/landmarks`).then(r => r.json()).then(({ places }: { places: Place[
   (map.getSource('landmarks') as GeoJSONSource | undefined)?.setData(landmarkData);
 }).catch(() => {});
 let buildings: BuildingsHandle | null = null;
-let night = false, nightMode: 'auto' | 'day' | 'night' = 'auto';
+let night = false;
 const KIN: [number, number] = [15.31, -4.33];
 
 /** Our layers go on top of whichever map style is showing (day or night); runs again after each style change. */
@@ -146,18 +146,16 @@ function applyLook() {
   applySkyAndLight(map, sun, night, rainLayer.on, eyeLevel);
   car.setDaylight(sun.azimuth, sun.elevation, night);
 }
-function wantNight() {
-  return nightMode === 'night' || (nightMode === 'auto' && sunPosition(new Date(), KIN[1], KIN[0]).elevation < -2);
-}
+/** Night when the sun is below the horizon over Kinshasa now; set by the app, not by the person. */
+function wantNight() { return sunPosition(new Date(), KIN[1], KIN[0]).elevation < -2; }
 function updateNight() {
   const n = wantNight();
-  $('#night').setAttribute('aria-pressed', String(n));
-  $('#night').textContent = (n ? t('night') : t('day')) + (nightMode === 'auto' ? '·A' : '');
+  $('#night').textContent = n ? `🌙 ${t('night')}` : `☀️ ${t('day')}`;
   if (n === night) { if (map.isStyleLoaded()) applyLook(); return; }
   night = n;
   map.setStyle(night ? NIGHT : STYLE, { diff: false });       // our layers come back through addOwnLayers
 }
-setInterval(updateNight, 5 * 60_000);
+setInterval(updateNight, 60_000);
 queueMicrotask(updateNight);
 
 // ───────── Moving cars, real buildings, optional satellite and Google 3D ─────────
@@ -211,19 +209,17 @@ setInterval(() => { if (fcAhead) applyForecast(); }, 5 * 60_000);
 const life = streetLife(map, things => car.setLife(things),
   () => landmarkData.features.map(f => (f.geometry as GeoJSON.Point).coordinates as [number, number]));
 
-// ───────── Rain: follows the real weather in Kinshasa (auto), or forced on/off to preview ─────────
+// ───────── Rain: follows the live weather in Kinshasa only (checked every 5 minutes and when the app comes back) ─────────
 const rainLayer = rainOverlay($('#stage'));
-let rainMode: 'auto' | 'on' | 'off' = 'auto', rainReal: RainState | null = null;
+let rainReal: RainState | null = null;
 function applyRain() {
-  const st = rainMode === 'on' ? { raining: true, heavy: false } : rainMode === 'off' ? null : rainReal;
-  rainLayer.set(st);
-  $('#rain').setAttribute('aria-pressed', String(!!st?.raining));
-  $('#rain').textContent = t('rain') + (rainMode === 'auto' ? '·A' : '');
+  rainLayer.set(rainReal);
+  const r = $('#rain'); r.hidden = !rainReal?.raining; r.textContent = `🌧️ ${t('rain')}`;
   if (map.isStyleLoaded()) applyLook();
 }
-async function checkWeather() { try { rainReal = await rainNow(); } catch { rainReal = null; } applyRain(); }
-void checkWeather(); setInterval(checkWeather, 10 * 60_000);
-$('#rain').onclick = () => { rainMode = rainMode === 'auto' ? (rainLayer.on ? 'off' : 'on') : rainMode === 'on' ? 'off' : 'auto'; applyRain(); };
+async function checkWeather() { try { rainReal = await rainNow(); } catch { /* keep the last answer */ } applyRain(); }
+void checkWeather(); setInterval(checkWeather, 5 * 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { void checkWeather(); updateNight(); } });
 function showView() { $('#view').textContent = view === 'street' ? t('view.street') : t('view.high'); $('#view').setAttribute('aria-pressed', String(view === 'street')); }
 $('#view').onclick = () => { view = view === 'street' ? 'high' : 'street'; localStorage.setItem('kf-view', view); showView(); applyFov(); };
 /** A wider view from inside, like a windscreen; the usual narrow one from above. */
@@ -240,10 +236,6 @@ fetch(`${API}/config`).then(r => r.json()).then((c: Cfg) => {
 }).catch(() => { buildings = realBuildings(map, API, false); });
 map.on('idle', () => void buildings?.refresh());
 
-$('#night').onclick = () => {
-  nightMode = nightMode === 'auto' ? (night ? 'day' : 'night') : nightMode === 'day' ? 'night' : 'auto';
-  updateNight();
-};
 $('#cars').onclick = () => {
   carsOn = !carsOn; $('#cars').setAttribute('aria-pressed', String(carsOn)); sim.setEnabled(carsOn && !lite);
 };

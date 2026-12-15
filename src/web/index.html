@@ -95,6 +95,9 @@ dialog p{color:var(--soft);margin:0 0 10px}
 #tools{position:absolute;right:10px;top:42%;display:grid;gap:6px;z-index:2}
 #tools .icon{width:52px;height:40px;font-size:12px;font-weight:800;background:rgba(18,34,51,.92)}
 #tools .icon[aria-pressed=true]{background:var(--yel);color:#111}
+#sky{position:absolute;z-index:2;right:10px;top:calc(42% - 34px);display:flex;flex-direction:row;align-items:center;gap:5px;pointer-events:none}
+#sky span{padding:4px 9px;border-radius:999px;background:rgba(18,34,51,.88);border:1px solid var(--line);font-size:11.5px;font-weight:700;color:#e5e7eb}
+#sky span[hidden]{display:none}
 #gcredits{position:absolute;left:10px;bottom:4px;max-width:70%;font-size:10px;color:#111;background:rgba(255,255,255,.8);padding:1px 6px;border-radius:6px;z-index:2}
 #choices{position:absolute;left:10px;right:10px;bottom:10px;padding:12px;display:grid;gap:8px;max-height:60%;overflow:auto}
 #choices label{color:var(--soft);font-size:13px}
@@ -145,12 +148,12 @@ body.nav #fc,body.nav #fcNote{display:none}
     </div>
     <div id="passing" class="card" role="status" hidden><span id="passingText"></span></div>
     <div id="err" class="card" role="alert"></div>
+    <!-- Day/night and rain are set by the app (sun over Kinshasa, live weather); these only show what it is now. -->
+    <div id="sky" role="status" aria-live="polite"><span id="night" title="Selon l’heure à Kinshasa">☀️ Jour</span><span id="rain" title="Selon la météo en direct à Kinshasa" hidden>🌧️ Pluie</span></div>
     <div id="tools" aria-label="Affichage de la carte">
       <button class="icon" id="view" aria-pressed="true" aria-label="Vue dans la rue ou d'en haut">Rue</button>
-      <button class="icon" id="night" aria-pressed="false" aria-label="Jour ou nuit (A = automatique)">Jour·A</button>
       <button class="icon" id="cars" aria-pressed="false" aria-label="Voitures sur les rues" data-i18n="cars">Autos</button>
       <button class="icon" id="life" aria-pressed="true" aria-label="Gens et vendeurs" data-i18n="people">Gens</button>
-      <button class="icon" id="rain" aria-pressed="false" aria-label="Pluie (A = selon la météo réelle)">Pluie·A</button>
       <button class="icon" id="sat" aria-pressed="false" aria-label="Sol en photo satellite" hidden>Sat.</button>
       <button class="icon" id="g3d" aria-pressed="false" aria-label="Ville en 3D photo-réelle Google" hidden>Google 3D</button>
     </div>
