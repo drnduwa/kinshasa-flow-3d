@@ -293,6 +293,61 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     });
   });
 
+  // ───────── Profile pictures ─────────
+  // A small JPEG, PNG or WebP made on the phone (about 256 px), kept with the member's wallet data.
+  const photoCache = new Map<string, string | null>();
+  app.post<{ Body: { data?: string } }>('/api/me/photo', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    const data = String(req.body?.data ?? '');
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data) || data.length > 300_000) return reply.code(400).send({ error: 'photo' });
+    await wallet.setPhoto(c.uid, data); photoCache.set(c.uid, data);
+    return { ok: true, url: `/api/photo/${encodeURIComponent(c.uid)}?v=${now()}` };
+  });
+  app.delete('/api/me/photo', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    await wallet.setPhoto(c.uid, null); photoCache.set(c.uid, null);
+    return { ok: true };
+  });
+  app.get<{ Params: { uid: string } }>('/api/photo/:uid', async (req, reply) => {
+    const uid = req.params.uid.slice(0, 200);
+    let data = photoCache.get(uid);
+    if (data === undefined) { data = await wallet.photo(uid); photoCache.set(uid, data); }
+    if (!data) return reply.code(404).header('cache-control', 'public, max-age=60').send({ error: 'photo' });
+    const m = data.match(/^data:(image\/[a-z]+);base64,(.+)$/)!;
+    return reply.header('content-type', m[1]).header('cache-control', 'public, max-age=60').send(Buffer.from(m[2], 'base64'));
+  });
+
+  // ───────── Who is online ─────────
+  // Each open app says it is here every 30 s; a phone counts as online for 75 s after its last word. Real counts only.
+  const here = new Map<string, { room: string; at: number }>();
+  app.post<{ Body: { id?: string; room?: string } }>('/api/presence', async req => {
+    const t = now(), id = String(req.body?.id ?? '').slice(0, 40), room = String(req.body?.room ?? '');
+    if (/^[A-Za-z0-9_-]{8,40}$/.test(id)) here.set(id, { room: (ROOMS as readonly string[]).includes(room) ? room : '', at: t });
+    const rooms: Record<string, number> = {}; let online = 0;
+    for (const [k, v] of here) {
+      if (t - v.at > 75_000) { here.delete(k); continue; }
+      online++; if (v.room) rooms[v.room] = (rooms[v.room] ?? 0) + 1;
+    }
+    return { online, rooms };
+  });
+
+  // ───────── Notifications ─────────
+  // Built from what the app already knows: jams now, fresh reports, and for members their token movements.
+  app.get('/api/notifications', async req => {
+    const t = now(), s = stats(t), c = await who(req.headers.authorization), items: Array<{ id: string; kind: string; at: number; title: string; body?: string; lat?: number; lng?: number }> = [];
+    const hour = t - (t % 3_600_000);
+    for (const h of s.hotspots.filter(h => h.level === 'bloque').slice(0, 3))
+      items.push({ id: `jam:${h.id}:${hour}`, kind: 'jam', at: hour, title: h.name, body: `${Math.round(h.ratio * 100)}`, lat: h.lat, lng: h.lng });
+    for (const i of s.reports.latest.filter(i => t - i.createdAt < 3 * 3_600_000))
+      items.push({ id: `report:${i.id}`, kind: `report:${i.kind}`, at: i.createdAt, title: nearestPlace(i.lat, i.lng), lat: i.lat, lng: i.lng });
+    if (c) for (const l of (await wallet.history(c.uid, 10)).filter(l => /^(buy|welcome|report)/.test(l.reason)))
+      items.push({ id: `wallet:${l.at}:${l.reason}`, kind: `wallet:${l.reason.split(':')[0]}`, at: l.at, title: String(l.delta) });
+    items.sort((a, b) => b.at - a.at);
+    return { items: items.slice(0, 25), at: t };
+  });
+
   // ───────── K-Flow AI assistant ─────────
   app.post<{ Body: { q?: string; lang?: string; lat?: number; lng?: number; mode?: string; flash?: boolean } }>('/api/assistant', async (req, reply) => {
     const q = String(req.body?.q ?? '').trim().slice(0, 500), flash = req.body?.flash === true;

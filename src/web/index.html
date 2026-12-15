@@ -17,6 +17,8 @@ button{cursor:pointer}
 button:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 #app{position:relative;max-width:480px;height:100%;margin:0 auto;background:var(--bg);display:flex;flex-direction:column;box-shadow:0 0 0 1px #1c2b3b}
 header{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;background:var(--bg);z-index:5}
+@media (max-width:430px){.brand{display:none}}
+.back{display:inline-flex;align-items:center;gap:4px;padding:7px 11px 7px 7px;border-radius:12px;background:#facc15;color:#0b1622;font:800 14px/1 Inter,sans-serif;text-decoration:none;flex:none}
 .brand{font:800 17px/1 Archivo,Inter,sans-serif;letter-spacing:-.2px;white-space:nowrap}
 .brand b{color:var(--yel)}
 .searchbtn{flex:1;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--soft);text-align:left}
@@ -130,6 +132,7 @@ body.nav #fc,body.nav #fcNote{display:none}
 <body>
 <div id="app">
   <header>
+    <a class="back" href="/app.html" id="backApp" aria-label="Retour à l'application"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg><span data-i18n="back.app">Retour</span></a>
     <div class="brand">Kinshasa <b>Flow</b></div>
     <span class="mock" id="dataNote" data-i18n="live.badge">Trafic : mesuré et habituel</span>
     <div class="langs" role="group" aria-label="Langue / Monoko"><button data-lang="ln" aria-pressed="true">LN</button><button data-lang="fr" aria-pressed="false">FR</button></div>

@@ -14,6 +14,7 @@ import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
 import { showWelcome, WORDMARK } from './welcome.ts';
 import { aiPanel } from './ai.ts';
 import { walletUi } from './wallet.ts';
+import { social } from './social.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -55,7 +56,7 @@ function toast(msg: string) {
   setTimeout(() => d.remove(), 3200);
 }
 const ago = (ms: number) => { const m = Math.max(1, Math.round((Date.now() - ms) / 60_000)); return m < 60 ? t('ago', { n: m }) : t('agoh', { n: Math.round(m / 60) }); };
-const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || 'K';
+const initials = (n: string) => n.split(/\s+/).map(w => w.match(/\p{L}/u)?.[0] ?? '').filter(Boolean).slice(0, 2).join('').toUpperCase() || 'K';
 const isGuest = () => localStorage.getItem('kf-guest') === '1';
 
 // ───────── Tokens and the AI assistant ─────────
@@ -68,6 +69,18 @@ function askSignin() { toast(t('wal.signin')); setTimeout(() => { localStorage.r
 const wallet = walletUi({ lang: getLang, auth: () => backend.auth(), onBalance: setBalance, toast, signedIn: () => !!user, needSignin: askSignin });
 const ai = aiPanel({ lang: getLang, auth: () => backend.auth(), pos: () => (myPos && inKin(myPos) ? myPos : null), mode: () => travel, signedIn: () => !!user,
   onRoute: (pos, name) => { go('map'); void routeTo(pos, name); }, onBalance: setBalance, needTokens: () => void wallet.empty(), needSignin: askSignin });
+const soc = social({ lang: getLang, auth: () => backend.auth(), toast, signedIn: () => !!user, goTo: (pos, name) => { go('map'); void routeTo(pos, name); } });
+$('#bell').onclick = () => soc.open();
+/** The server's id for a member: Firebase accounts and demo-server accounts are kept apart. */
+const uidOf = (id: string) => `${backend.kind === 'firebase' ? 'fb' : 'local'}:${id}`;
+function paintAvatar(el: HTMLElement) { el.innerHTML = soc.avatar(user ? uidOf(user.id) : null, user ? initials(user.name) : 'K', 'x').replace(/^<span class="x">|<\/span>$/g, ''); }
+soc.watchOnline(o => {
+  $('#online').querySelector('span')!.textContent = soc.onlineText(o.online);
+  for (const b of document.querySelectorAll<HTMLElement>('#rooms [data-room]')) {
+    const n = o.rooms[b.dataset.room!] ?? 0, sm = b.querySelector('small');
+    if (n) { if (sm) sm.textContent = `● ${n}`; else b.insertAdjacentHTML('beforeend', `<small>● ${n}</small>`); } else sm?.remove();
+  }
+});
 $('#aiCard').onclick = () => ai.open();
 $('#aiFab').onclick = () => ai.open();
 $('#hWal').onclick = () => void wallet.open();
@@ -115,7 +128,7 @@ function welcome() {
 }
 $('#authBack').onclick = () => welcome();
 function showAuth() { $('#welcome').hidden = true; $('#auth').hidden = false; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true; setAuthMode(authMode); }
-function enterApp() { $('#welcome').hidden = true; $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); if (user) void wallet.load(); else setBalance(null); }
+function enterApp() { $('#welcome').hidden = true; $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); soc.start(); if (user) void wallet.load(); else setBalance(null); }
 
 // ───────── Bottom menu ─────────
 type Tab = 'home' | 'map' | 'chat' | 'me';
@@ -143,7 +156,7 @@ setInterval(() => { if (tab === 'home' && (user || isGuest())) void loadStats();
 function levelOfIndex(v: number): Level { return v < 30 ? 'fluide' : v < 55 ? 'modere' : v < 78 ? 'bouchon' : 'bloque'; }
 function renderHome() {
   $('#hHello').textContent = user ? t('hello', { name: user.name.split(' ')[0] }) : t('hello.guest');
-  $('#hAvatar').textContent = user ? initials(user.name) : 'K';
+  paintAvatar($('#hAvatar'));
   $('#hClock').textContent = new Intl.DateTimeFormat(getLang() === 'fr' ? 'fr-FR' : 'fr-CD', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date());
   if (!stats) return;
   const v = stats.congestion, lv = levelOfIndex(v);
@@ -374,7 +387,7 @@ function renderRooms() {
   for (const b of $('#rooms').querySelectorAll<HTMLElement>('[data-room]')) b.onclick = () => openRoom(b.dataset.room!);
 }
 function openRoom(r: string) {
-  room = r; renderRooms(); stopRoom?.(); $('#msgs').innerHTML = `<p class="muted small" style="text-align:center">${t('loading')}</p>`;
+  room = r; renderRooms(); soc.inRoom(r); stopRoom?.(); $('#msgs').innerHTML = `<p class="muted small" style="text-align:center">${t('loading')}</p>`;
   stopRoom = backend.watchRoom(r, renderMsgs);
 }
 function renderMsgs(msgs: ChatMessage[]) {
@@ -382,7 +395,7 @@ function renderMsgs(msgs: ChatMessage[]) {
   box.innerHTML = msgs.map(m => {
     const mine = user && m.userId === user.id;
     const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date(m.createdAt));
-    return `<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div><div class="x">${esc(m.text)}</div></div>`;
+    return `<div class="msgrow${mine ? ' mine' : ''}">${soc.avatar(m.sample ? null : uidOf(m.userId), initials(m.name))}<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div><div class="x">${esc(m.text)}</div></div></div>`;
   }).join('') || `<p class="muted small" style="text-align:center">💬</p>`;
   if (atEnd || msgs.at(-1)?.userId === user?.id) box.scrollTop = box.scrollHeight;
 }
@@ -402,7 +415,12 @@ $('#shareTraffic').onclick = () => {
 
 // ───────── Profile ─────────
 function renderMe() {
-  $('#mAvatar').textContent = user ? initials(user.name) : 'K';
+  paintAvatar($('#mAvatar'));
+  const pl = soc.photoLabels(), hasPhoto = !!$('#mAvatar').querySelector('img');
+  $('#mPhoto').innerHTML = user ? `<button class="chip" data-ph="set">📷 ${hasPhoto ? pl.change : pl.add}</button><button class="chip" data-ph="rm">🗑️ ${pl.rm}</button>` : '';
+  const rm = $('#mPhoto').querySelector<HTMLElement>('[data-ph=rm]');
+  $('#mAvatar').querySelector('img')?.addEventListener('error', () => { if (rm) rm.hidden = true; });
+  for (const b of $('#mPhoto').querySelectorAll<HTMLElement>('[data-ph]')) b.onclick = async () => { if (b.dataset.ph === 'set') await soc.changePhoto(); else await soc.removePhoto(); renderMe(); paintAvatar($('#hAvatar')); };
   $('#mName').textContent = user?.name ?? 'Kinshasa Flow';
   $('#mSub').textContent = user ? `${user.email}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
   $('#mTags').innerHTML = user ? [user.commune && `📍 ${esc(user.commune)}`, `${t(`v.${user.vehicle}` as Key)}`].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join('') : '';

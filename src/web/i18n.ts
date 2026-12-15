@@ -11,7 +11,7 @@ export type Lang = 'ln' | 'fr';
 const FR = {
   'demo.badge': 'Trafic de démonstration',
   'demo.badge.title': "Couleurs d'exemple pour tester, pas des mesures",
-  'live.badge': 'Trafic : mesuré et habituel',
+  'live.badge': 'Trafic : mesuré et habituel', 'back.app': 'Retour',
   'where': 'Où allez-vous ?',
   'where.ph': 'Ex. Échangeur de Limete, aéroport…',
   'go': 'Démarrer',
@@ -58,7 +58,7 @@ type Key = keyof typeof FR;
 const LN: Record<Key, string> = {
   'demo.badge': 'Trafic ya démo',
   'demo.badge.title': 'Ba couleurs ya kotesta, ezali ya solo te',
-  'live.badge': 'Trafic : oyo emonani mpe ya mikolo nyonso',
+  'live.badge': 'Trafic : oyo emonani mpe ya mikolo nyonso', 'back.app': 'Zonga',
   'where': 'Ozali kokende wapi ?',
   'where.ph': 'Ndakisa: Échangeur ya Limete, aéroport…',
   'go': 'Tokende !',

@@ -36,6 +36,9 @@ export interface WalletStore {
   history(uid: string, limit?: number): Promise<LedgerLine[]>;
   savePayment(p: Payment): Promise<void>;
   payment(id: string): Promise<Payment | null>;
+  /** A member's profile picture as a data: URL (small JPEG), or null. */
+  photo(uid: string): Promise<string | null>;
+  setPhoto(uid: string, dataUrl: string | null): Promise<void>;
 }
 
 // ───────── SQLite ─────────
@@ -43,7 +46,8 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
   db.exec(`CREATE TABLE IF NOT EXISTS wallets (uid TEXT PRIMARY KEY, balance INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, delta INTEGER NOT NULL, reason TEXT NOT NULL, ref TEXT, at INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS ledger_ref ON ledger (uid, ref) WHERE ref IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, data TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS photos (uid TEXT PRIMARY KEY, data TEXT NOT NULL);`);
   const s = {
     kind: 'sqlite' as const,
     async open(uid: string, now: number) {
@@ -70,6 +74,11 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
     },
     async savePayment(p: Payment) { db.prepare('INSERT INTO payments (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(p.id, JSON.stringify(p)); },
     async payment(id: string) { const r = db.prepare('SELECT data FROM payments WHERE id = ?').get(id) as { data: string } | undefined; return r ? JSON.parse(r.data) as Payment : null; },
+    async photo(uid: string) { const r = db.prepare('SELECT data FROM photos WHERE uid = ?').get(uid) as { data: string } | undefined; return r?.data ?? null; },
+    async setPhoto(uid: string, data: string | null) {
+      if (data) db.prepare('INSERT INTO photos (uid, data) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data').run(uid, data);
+      else db.prepare('DELETE FROM photos WHERE uid = ?').run(uid);
+    },
   };
   return s;
 }
@@ -110,6 +119,8 @@ export async function firestoreWallet(serviceAccountJson: string): Promise<Walle
     },
     async savePayment(p) { await db.collection('payments').doc(p.id).set(p); },
     async payment(id) { const d = await db.collection('payments').doc(id).get(); return d.exists ? d.data() as Payment : null; },
+    async photo(uid) { const d = await db.collection('photos').doc(uid).get(); return d.exists ? String(d.data()?.data ?? '') || null : null; },
+    async setPhoto(uid, data) { const ref = db.collection('photos').doc(uid); if (data) await ref.set({ data, at: Date.now() }); else await ref.delete(); },
   };
   return s;
 }

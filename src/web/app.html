@@ -203,6 +203,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
     <div class="top">
       <div class="avatar" id="hAvatar">K</div>
       <div class="grow"><div class="small muted" data-t="city.now"></div><h1 id="hHello" style="font-size:21px"></h1></div>
+      <button class="bell" id="bell" aria-label="Notifications"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2" stroke-linecap="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><b hidden>0</b></button>
       <button class="wchip" id="hWal" hidden>🪙 <span id="hBal">–</span></button>
       <span class="pill" id="hClock"></span>
     </div>
@@ -251,7 +252,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 
   <!-- Chat between members -->
   <section class="screen" id="s-chat" hidden>
-    <div class="chat-head"><h1 style="font-size:21px" data-t="tab.chat"></h1><div class="rooms" id="rooms"></div></div>
+    <div class="chat-head"><div style="display:flex;align-items:center;gap:10px"><h1 style="font-size:21px" data-t="tab.chat"></h1><span class="online" id="online"><i></i><span></span></span></div><div class="rooms" id="rooms"></div></div>
     <div class="msgs" id="msgs"></div>
     <form class="compose" id="compose"><button type="button" class="share" id="shareTraffic" title=""><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
       <input id="msgIn" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="send" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
@@ -260,7 +261,8 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
   <!-- Profile -->
   <section class="screen pad" id="s-me" hidden>
     <div class="card me-card"><div class="avatar" id="mAvatar">K</div><h2 id="mName" style="font-size:20px"></h2><div class="small muted" id="mSub"></div>
-      <div class="chips" style="justify-content:center;margin-top:12px" id="mTags"></div></div>
+      <div class="chips" style="justify-content:center;margin-top:12px" id="mTags"></div>
+      <div class="photo-btns" id="mPhoto"></div></div>
     <button class="wbal" id="mWallet" style="width:100%;text-align:left;margin:14px 0 0"><div class="coin">K</div><div class="grow"><b id="mBal">–</b><span data-t="wal.sub"></span></div><span class="wchip" data-t="wal.buy"></span></button>
     <div class="card menu" style="margin-top:14px">
       <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)"><span class="grow" data-t="me.lang"></span><button class="chip" data-lang="ln">Lingala</button><button class="chip" data-lang="fr">Français</button></div>
