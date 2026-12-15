@@ -65,6 +65,8 @@ export function localAnswer(q: string, c: AssistantContext): string {
 }
 
 /** The answer from Gemini, or null when it is not set up or fails (the caller then uses localAnswer). */
+/** Which way of asking last worked, so later questions start there. */
+let worked = 0;
 export async function geminiAnswer(q: string, c: AssistantContext, key: string | undefined, model = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest'): Promise<string | null> {
   if (!key) return null;
   const sys = `Tu es K-Flow, l'assistant de l'application Kinshasa Flow : un chauffeur kinois qui connaît chaque rue de Kinshasa.
@@ -75,33 +77,37 @@ S'il y a un itinéraire, donne le temps, le retard dû aux bouchons, et dis que 
 ${c.flash ? 'Écris un flash radio de 20 secondes sur le trafic de la ville maintenant, qui finit par « Keba na nzela, ndeko ! ».' : ''}
 Si la question ne concerne pas la route, les transports ou Kinshasa, réponds poliment que tu aides pour le trafic à Kinshasa.`;
   const user = `Données de l'app (JSON) :\n${JSON.stringify(c)}\n\nQuestion : ${q.slice(0, 500)}`;
-  // A driver waits for the answer: a light model with its thinking turned off answers in a second or two.
-  // If the model refuses that setting, ask again without it; if the model name is unknown, fall back to Flash.
-  const tries: Array<{ model: string; think: boolean }> = [{ model, think: false }, { model, think: true }];
-  if (!process.env.GEMINI_MODEL) tries.push({ model: 'gemini-flash-latest', think: false });
+  // A driver waits for the answer, so the model thinks as little as it can. Gemini 3 models take thinkingLevel
+  // ("minimal" on Flash and Flash-Lite, "low" on all); an older model refuses those, so it is asked without.
+  // Busy (503/429/500) or refused (400/404) answers move on to the next way; key or billing errors stop at once.
+  const all: Array<{ model: string; think: string | null }> = [
+    { model, think: 'minimal' }, { model, think: 'low' }, { model, think: null },
+    ...(process.env.GEMINI_MODEL ? [] : [{ model: 'gemini-flash-latest', think: 'low' }, { model: 'gemini-flash-latest', think: null }]),
+  ];
+  const tries = [...all.slice(worked), ...all.slice(0, worked)];
   const until = Date.now() + 20_000;
-  for (const t of tries) {
+  for (const [i, t] of tries.entries()) {
     const left = until - Date.now();
     if (left < 2_000) break;
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(t.model)}:generateContent`, {
-        method: 'POST', signal: AbortSignal.timeout(Math.min(left, 12_000)),
+        method: 'POST', signal: AbortSignal.timeout(Math.min(left, 10_000)),
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: sys }] },
           contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { temperature: 0.5, maxOutputTokens: 1024, ...(t.think ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
+          generationConfig: { temperature: 0.5, maxOutputTokens: 1024, ...(t.think ? { thinkingConfig: { thinkingLevel: t.think } } : {}) },
         }),
       });
       if (!r.ok) {
         const body = (await r.text()).slice(0, 300);
-        console.warn('Gemini', t.model, t.think ? 'default' : 'no-thinking', r.status, body);
-        if (r.status === 400 || r.status === 404) continue;   // setting or model not accepted: try the next way
-        return null;                                         // key, quota or billing: no point asking again
+        console.warn('Gemini', t.model, t.think ?? 'default', r.status, body);
+        if ([400, 404, 429, 500, 503].includes(r.status)) continue;   // refused setting, unknown model or busy: next way
+        return null;                                                   // key or billing: no point asking again
       }
       const j = await r.json() as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: unknown; modelVersion?: string };
       const text = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
-      if (text) return text;
+      if (text) { worked = all.indexOf(tries[i]); return text; }
       console.warn('Gemini empty answer', j.modelVersion ?? t.model, j.candidates?.[0]?.finishReason ?? 'no candidate', JSON.stringify(j.promptFeedback ?? null).slice(0, 200));
     } catch (e) { console.warn('Gemini failed', t.model, (e as Error).message); }
   }

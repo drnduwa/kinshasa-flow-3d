@@ -10,15 +10,19 @@ test('Gemini: asks a light model with thinking off, then without that setting, t
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const b = JSON.parse(String(init?.body));
     const m = String(url).match(/models\/([^:]+):/)![1];
-    seen.push(`${m}${b.generationConfig.thinkingConfig ? ' no-thinking' : ''}`);
-    if (m === 'gemini-flash-lite-latest') return new Response('{"error":{"code":404}}', { status: 404 });
+    seen.push(`${m} ${b.generationConfig.thinkingConfig?.thinkingLevel ?? 'default'}`);
+    if (m === 'gemini-flash-lite-latest') return new Response('{"error":{"code":503}}', { status: 503 });
+    if (b.generationConfig.thinkingConfig) return new Response('{"error":{"code":400}}', { status: 400 });
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: 'Ça roule à Gombe.' }] } }] }), { status: 200 });
   }) as typeof fetch;
   const saved = process.env.GEMINI_MODEL; delete process.env.GEMINI_MODEL;
   const warn = console.warn; console.warn = () => {};
   try {
     assert.equal(await geminiAnswer('ça bloque ?', ctx, 'k'), 'Ça roule à Gombe.');
-    assert.deepEqual(seen, ['gemini-flash-lite-latest no-thinking', 'gemini-flash-lite-latest', 'gemini-flash-latest no-thinking']);
+    assert.deepEqual(seen, ['gemini-flash-lite-latest minimal', 'gemini-flash-lite-latest low', 'gemini-flash-lite-latest default', 'gemini-flash-latest low', 'gemini-flash-latest default']);
+    // The next question starts with the way that worked.
+    seen.length = 0; await geminiAnswer('encore ?', ctx, 'k');
+    assert.deepEqual(seen, ['gemini-flash-latest default']);
   } finally { globalThis.fetch = real; console.warn = warn; if (saved) process.env.GEMINI_MODEL = saved; }
 });
 
