@@ -71,7 +71,7 @@ export async function geminiAnswer(q: string, c: AssistantContext, key: string |
   if (!key) return null;
   const sys = `Tu es K-Flow, l'assistant de l'application Kinshasa Flow : un chauffeur kinois qui connaît chaque rue de Kinshasa.
 Réponds ${c.lang === 'ln' ? 'en lingala de Kinshasa (avec quelques mots français comme le font les Kinois)' : 'en français, avec quelques mots de lingala comme les Kinois'}.
-Réponse courte : 2 à 4 phrases, 70 mots au plus, ton chaleureux et direct, pour quelqu'un qui conduit.
+Texte simple, sans Markdown ni astérisques. Réponse courte : 2 à 4 phrases, 70 mots au plus, ton chaleureux et direct, pour quelqu'un qui conduit.
 Utilise SEULEMENT les données ci-dessous. N'invente ni accident, ni durée, ni rue. Les niveaux et l'indice sont des estimations : dis-le si on te demande.
 S'il y a un itinéraire, donne le temps, le retard dû aux bouchons, et dis que l'itinéraire s'ouvre sur la carte.
 ${c.flash ? 'Écris un flash radio de 20 secondes sur le trafic de la ville maintenant, qui finit par « Keba na nzela, ndeko ! ».' : ''}
@@ -107,7 +107,8 @@ Si la question ne concerne pas la route, les transports ou Kinshasa, réponds po
       }
       const j = await r.json() as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: unknown; modelVersion?: string };
       const text = j.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text ?? '').join('').trim();
-      if (text) { worked = all.indexOf(tries[i]); return text; }
+      // The app shows plain text and reads it aloud: drop Markdown marks such as *bold* or # titles.
+      if (text) { worked = all.indexOf(tries[i]); return text.replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1').replace(/^#+\s*/gm, '').replace(/\s*\*\s*/g, ' ').trim(); }
       console.warn('Gemini empty answer', j.modelVersion ?? t.model, j.candidates?.[0]?.finishReason ?? 'no candidate', JSON.stringify(j.promptFeedback ?? null).slice(0, 200));
     } catch (e) { console.warn('Gemini failed', t.model, (e as Error).message); }
   }
