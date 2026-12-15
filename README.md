@@ -76,3 +76,16 @@ Build it with `npx vite build --config vite.proto.config.js`.
 - Sample traffic mix: yellow taxis with a blue band, minibuses, wewa motos, private cars (`car-model.ts` `thingParts`).
 - People, vendors and parasol stalls on pavements (`street-life.ts`), more near landmarks and junctions.
 - Rain from Open-Meteo's current weather for Kinshasa (`rain.ts`; free for non-commercial use).
+
+
+## Mobile app, dashboard and pitch page (Dec 2026)
+
+- `/app.html`: the mobile app (installable from the phone's browser). Sign-up and sign-in, bottom menu with Home (city congestion index, hot spots, today's curve, recent reports), Map (street colours, routes with traffic for car, moto or walking, reports, +30 min / +1 h forecast), Report button, Chat by commune, and Me (profile, language Lingala/Français).
+- `/dashboard.html`: dashboard for a big screen: congestion index, hot spots, reports by type, members, messages, routes, last 7 days.
+- `/demo.html`: QR code that opens `/app.html` on a phone, for presentations.
+
+Accounts and chat:
+- Without Firebase settings, the server keeps accounts (scrypt password hashes) and chat in its SQLite file. On Render's free plan that file is in /tmp and is wiped on each restart.
+- With Firebase: set `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID` (and optionally `FIREBASE_AUTH_DOMAIN`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_STORAGE_BUCKET`) on the server. The app then signs in with Firebase Authentication (e-mail/password and Google) and keeps chat in Cloud Firestore. In the Firebase console: enable Email/Password and Google sign-in, create a Firestore database, paste `firestore.rules`, and add the site's domain under Authentication > Settings > Authorised domains.
+
+The congestion index and hot spots are estimates from Kinshasa's usual rush hours and open reports until members' GPS trips build up; the app and dashboard say so.

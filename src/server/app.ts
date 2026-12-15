@@ -12,9 +12,11 @@ import { heightAt, type HeightGrid } from './heights.ts';
 import { INCIDENT_KINDS, Incidents, type IncidentKind } from './incidents.ts';
 import { streetReport, type Geocoder } from './streets.ts';
 import type { Vehicle } from '../shared/traffic.ts';
+import { Community, ROOMS, type Room } from './community.ts';
+import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; publicConfig?: { maptilerKey?: string; googleKey?: string } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -41,12 +43,14 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   const demo = demoTraffic ? new DemoTraffic() : undefined;
   const incidents = new Incidents(store.db);
   const reportsBy = new Map<string, number[]>();   // per address: times of recent reports, to stop floods
+  const community = new Community(store.db, now());
+  const chatBy = new Map<string, number[]>();
   if (webRoot) void app.register(fastifyStatic, { root: webRoot });
 
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
-  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights }));
+  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic }));
 
   /** Heights (m) for building centres sent by the map: { pts: [[lng, lat], ...] } → { h: [...] }. */
   app.post<{ Body: { pts?: unknown } }>('/api/heights', async (req, reply) => {
@@ -93,6 +97,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const res = footRouted ? await osrmFoot!.route(from, to) : await osrm.route(from, to);
     if (res.code !== 'Ok' || !res.routes?.length) return reply.code(404).send({ error: 'no route' });
     if (demo && mode !== 'foot') demo.paint(res.routes[0], now());
+    community.count('route', now());
     const routes = res.routes.map(r => serveRoute(store, r, now(), demo, mode, footRouted)).sort((a, b) => a.trafficDurationS - b.trafficDurationS);
     return { routes, mode, footRouted };
   });
@@ -109,6 +114,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const t = now(), recent = (reportsBy.get(req.ip) ?? []).filter(x => t - x < 10 * 60_000);
     if (recent.length >= 6) return reply.code(429).send({ error: 'too many reports, try again later' });
     reportsBy.set(req.ip, [...recent, t]);
+    community.count('report', t); community.count(`report:${kind}`, t);
     return { incident: incidents.add(kind as IncidentKind, lat!, lng!, t) };
   });
   app.post<{ Params: { id: string }; Body: { still?: boolean } }>('/api/incidents/:id/vote', async (req, reply) => {
@@ -137,6 +143,70 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   app.get('/api/landmarks', async () => ({ places: PLACES.map(({ id, name, lat, lng }) => ({ id, name, lat, lng })) }));
 
   app.get<{ Querystring: { q?: string } }>('/api/places', async req => ({ places: searchPlaces(req.query.q ?? '') }));
+
+  // ───────── Members (used when Firebase is not configured) ─────────
+  const bearer = (h: string | undefined) => (h ?? '').startsWith('Bearer ') ? h!.slice(7) : undefined;
+  const signupsBy = new Map<string, number[]>();
+  app.post<{ Body: Record<string, unknown> }>('/api/auth/signup', async (req, reply) => {
+    const t = now(), recent = (signupsBy.get(req.ip) ?? []).filter(x => t - x < 3_600_000);
+    if (recent.length >= 10) return reply.code(429).send({ error: 'too_many' });
+    const r = community.signup(req.body ?? {}, t);
+    if ('error' in r) return reply.code(r.error === 'exists' ? 409 : 400).send(r);
+    signupsBy.set(req.ip, [...recent, t]);
+    return r;
+  });
+  app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', async (req, reply) => {
+    const r = community.login(req.body?.email, req.body?.password, now());
+    return r ?? reply.code(401).send({ error: 'credentials' });
+  });
+  app.get('/api/me', async (req, reply) => {
+    const m = community.me(bearer(req.headers.authorization));
+    return m ? { member: m } : reply.code(401).send({ error: 'signin' });
+  });
+  app.post('/api/auth/logout', async req => { community.logout(bearer(req.headers.authorization)); return { ok: true }; });
+
+  // ───────── Chat between members, by commune ─────────
+  app.get<{ Querystring: { room?: string; after?: string } }>('/api/chat', async (req, reply) => {
+    const room = req.query.room ?? 'kinshasa';
+    if (!ROOMS.includes(room as Room)) return reply.code(400).send({ error: 'room' });
+    return { room, messages: community.messages(room, Number(req.query.after) || 0) };
+  });
+  app.post<{ Body: { room?: string; text?: string } }>('/api/chat', async (req, reply) => {
+    const m = community.me(bearer(req.headers.authorization));
+    if (!m) return reply.code(401).send({ error: 'signin' });
+    const room = req.body?.room ?? 'kinshasa', text = String(req.body?.text ?? '').trim();
+    if (!ROOMS.includes(room as Room) || !text) return reply.code(400).send({ error: 'room and text' });
+    const t = now(), recent = (chatBy.get(m.id) ?? []).filter(x => t - x < 60_000);
+    if (recent.length >= 12) return reply.code(429).send({ error: 'too_many' });
+    chatBy.set(m.id, [...recent, t]);
+    return { message: community.post(room as Room, m, text, t) };
+  });
+  /** Counts done by apps that sign in with Firebase, so the dashboard still sees their activity. */
+  app.post<{ Body: { what?: string } }>('/api/count', async (req, reply) => {
+    const what = req.body?.what;
+    if (what !== 'signup' && what !== 'message' && what !== 'login') return reply.code(400).send({ error: 'what' });
+    community.count(what, now()); return { ok: true };
+  });
+
+  // ───────── Numbers for the dashboard ─────────
+  app.get('/api/stats', async () => {
+    const t = now(), c = kinClock(new Date(t));
+    // City congestion index (0–100): the usual Kinshasa curve for this hour, nudged by open reports. An estimate until trips build up.
+    const open = incidents.inBox({ w: 15.1, s: -4.6, e: 15.6, n: -4.2 }, t);
+    const heavy = open.filter(i => i.kind === 'accident' || i.kind === 'flood').length;
+    const load = Math.min(1, cityLoad(c.min, c.dow) + Math.min(0.15, heavy * 0.03 + open.length * 0.005));
+    const curve = Array.from({ length: 24 }, (_, h) => Math.round(100 * cityLoad(h * 60 + 30, c.dow)));
+    const factor: Record<string, number> = { 'limete-echangeur': 1.35, 'lumumba-pascal': 1.25, 'kalamu-victoire': 1.2, 'matadi-upn': 1.15, 'bypass-triangle': 1.05, 'universite-pontgabu': 1.1, 'kintambo-magasin': 1.0, 'mandela-30juin': 0.85, 'ndjili-aeroport': 0.8 };
+    const hotspots = PLACES.map(p => {
+      const near = open.filter(i => Math.abs(i.lat - p.lat) < 0.01 && Math.abs(i.lng - p.lng) < 0.01).length;
+      const r = Math.max(0.05, Math.min(0.95, 1 - load * (factor[p.id] ?? 1) - near * 0.08));
+      return { id: p.id, name: p.name, lat: p.lat, lng: p.lng, ratio: Math.round(r * 100) / 100, level: levelOfRatio(r), reports: near };
+    }).sort((a, b) => a.ratio - b.ratio);
+    const byKind: Record<string, number> = {};
+    for (const i of open) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
+    return { at: t, hour: Math.floor(c.min / 60), congestion: Math.round(load * 100), curve, estimate: true, hotspots,
+      reports: { open: open.length, byKind, latest: open.slice(0, 8) }, community: community.counts(t), demoTraffic };
+  });
 
   return app;
 }

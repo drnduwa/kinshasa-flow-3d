@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildApp } from './app.ts';
+import { Store } from './store.ts';
+
+test('members sign up, sign in, chat by commune, and the dashboard counts them', async () => {
+  let t = 1_700_000_000_000;
+  const app = buildApp({ store: new Store(':memory:'), osrm: null, salt: 'x'.repeat(20), now: () => t });
+  const post = (url: string, payload: object, token?: string) => app.inject({ method: 'POST', url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+  assert.equal((await post('/api/auth/signup', { name: 'Nicole', email: 'bad', password: 'secret1' })).json().error, 'email');
+  assert.equal((await post('/api/auth/signup', { name: 'Nicole', email: 'n@kin.cd', password: '123' })).json().error, 'password');
+  const up = (await post('/api/auth/signup', { name: 'Nicole M.', email: 'N@Kin.cd', password: 'secret1', commune: 'Lemba', vehicle: 'moto' })).json();
+  assert.equal(up.member.email, 'n@kin.cd'); assert.ok(up.token);
+  assert.equal((await post('/api/auth/signup', { name: 'Autre', email: 'n@kin.cd', password: 'secret2' })).statusCode, 409);
+  assert.equal((await post('/api/auth/login', { email: 'n@kin.cd', password: 'wrong!' })).statusCode, 401);
+  const inn = (await post('/api/auth/login', { email: 'n@kin.cd', password: 'secret1' })).json();
+  const me = (await app.inject({ url: '/api/me', headers: { authorization: `Bearer ${inn.token}` } })).json();
+  assert.equal(me.member.name, 'Nicole M.'); assert.equal(me.member.pass, undefined);
+
+  // The chat starts with example lines, marked as such.
+  const first = (await app.inject('/api/chat?room=kinshasa')).json().messages;
+  assert.ok(first.length > 0 && first.every((m: { sample: boolean }) => m.sample));
+  assert.equal((await post('/api/chat', { room: 'kinshasa', text: 'Mbote' })).statusCode, 401);
+  assert.equal((await post('/api/chat', { room: 'mars', text: 'Mbote' }, inn.token)).statusCode, 400);
+  t += 1000;
+  const sent = (await post('/api/chat', { room: 'lemba', text: '  Bouchon   na Triangle ' }, inn.token)).json().message;
+  assert.equal(sent.text, 'Bouchon na Triangle');
+  const after = (await app.inject(`/api/chat?room=lemba&after=${t - 1}`)).json().messages;
+  assert.deepEqual(after.map((m: { text: string }) => m.text), ['Bouchon na Triangle']);
+
+  await post('/api/auth/logout', {}, inn.token);
+  assert.equal((await app.inject({ url: '/api/me', headers: { authorization: `Bearer ${inn.token}` } })).statusCode, 401);
+
+  const s = (await app.inject('/api/stats')).json();
+  assert.equal(s.community.members, 1); assert.equal(s.community.messages, 1); assert.equal(s.community.today.signup, 1);
+  assert.equal(s.curve.length, 24); assert.ok(s.congestion >= 0 && s.congestion <= 100); assert.ok(s.hotspots.length > 3);
+  assert.deepEqual(s.community.communes, [{ commune: 'Lemba', n: 1 }]);
+});

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinshasa Flow · Tableau de bord</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#08121c;--panel:#0f1f30;--panel2:#152a40;--ink:#f1f5f9;--soft:#9fb2c6;--mute:#6b8199;--yel:#facc15;--line:#1f3650;--g:#22c55e;--o:#f59e0b;--r:#ef4444}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif}
+h1,h2{font-family:Archivo,Inter,sans-serif;margin:0;letter-spacing:-.2px}
+header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(8,18,28,.95);backdrop-filter:blur(8px);z-index:5}
+.logo{width:38px;height:38px;border-radius:11px;background:var(--yel);display:grid;place-items:center;color:#0b1622}
+.brand{font:800 20px/1 Archivo}.brand b{color:var(--yel)}
+.sub{color:var(--soft);font-size:13px}
+.grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:999px;background:var(--panel2);color:var(--soft);border:1px solid var(--line);text-decoration:none}
+.live{width:8px;height:8px;border-radius:50%;background:var(--g);box-shadow:0 0 0 0 #22c55e88;animation:ping 1.6s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 8px #22c55e00}}
+main{padding:20px 24px 30px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr);max-width:1500px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px}
+.card h2{font-size:15px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h2 small{font:500 12px Inter;color:var(--mute)}
+.kpi{grid-column:span 2}
+.kpi .v{font:800 32px/1.1 Archivo;margin-top:4px}
+.kpi .l{color:var(--soft);font-size:12.5px;font-weight:600}
+.kpi .d{font-size:12px;color:var(--g);font-weight:600;margin-top:2px}
+.kpi.hi{background:linear-gradient(150deg,#1d3a5a,#132a42)}
+#mapCard{grid-column:span 7;padding:0;overflow:hidden;position:relative;min-height:520px}
+#map{position:absolute;inset:0}
+.mapleg{position:absolute;left:14px;bottom:14px;z-index:2;display:flex;gap:12px;padding:8px 12px;border-radius:12px;background:rgba(15,31,48,.94);border:1px solid var(--line);font-size:12px;font-weight:600}
+.mapleg i{display:inline-block;width:16px;height:5px;border-radius:4px;margin-right:5px;vertical-align:middle}
+.maptitle{position:absolute;left:14px;top:14px;z-index:2;padding:8px 12px;border-radius:12px;background:rgba(15,31,48,.94);border:1px solid var(--line);font:700 14px Archivo}
+.side{grid-column:span 5;display:flex;flex-direction:column;gap:16px}
+.half{grid-column:span 4}
+table{width:100%;border-collapse:collapse}
+td{padding:8px 4px;border-bottom:1px solid var(--line);font-size:13.5px}
+tr:last-child td{border-bottom:0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.barrow{display:grid;grid-template-columns:130px 1fr 34px;gap:10px;align-items:center;margin:7px 0;font-size:13px}
+.bar{height:10px;border-radius:6px;background:#0b1826;overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;background:var(--yel)}
+svg{display:block;width:100%}
+.note{grid-column:span 12;color:var(--mute);font-size:12px}
+@media (max-width:1100px){.kpi{grid-column:span 4}#mapCard,.side,.half{grid-column:span 12}}
+@media (max-width:640px){main{padding:14px}.kpi{grid-column:span 6}header{padding:12px 14px}}
+.maplibregl-ctrl-attrib{font-size:10px;background:rgba(8,18,28,.7)!important}
+.maplibregl-ctrl-attrib a{color:var(--soft)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 18c4-1 5-11 9-12s5 6 7 6"/></svg></div>
+  <div><div class="brand">Kinshasa <b>Flow</b></div><div class="sub">Tableau de bord de la ville et de la communauté</div></div>
+  <div class="grow"></div>
+  <span class="pill"><span class="live"></span><span id="clock">–</span></span>
+  <span class="pill" id="mode">–</span>
+  <a class="pill" href="/demo.html">QR code</a>
+  <a class="pill" href="/app.html">Ouvrir l’app</a>
+</header>
+<main>
+  <div class="card kpi hi"><div class="l">Indice de congestion</div><div class="v" id="kIdx">–</div><div class="d" id="kIdxD"></div></div>
+  <div class="card kpi"><div class="l">Membres inscrits</div><div class="v" id="kMem">–</div><div class="d" id="kMemD"></div></div>
+  <div class="card kpi"><div class="l">Signalements ouverts</div><div class="v" id="kRep">–</div><div class="d" id="kRepD"></div></div>
+  <div class="card kpi"><div class="l">Messages échangés</div><div class="v" id="kMsg">–</div><div class="d" id="kMsgD"></div></div>
+  <div class="card kpi"><div class="l">Itinéraires calculés aujourd’hui</div><div class="v" id="kRt">–</div><div class="d">avec le trafic</div></div>
+  <div class="card kpi"><div class="l">Heure de pointe à venir</div><div class="v" id="kPeak">–</div><div class="d" id="kPeakD"></div></div>
+
+  <div class="card" id="mapCard"><div id="map"></div><div class="maptitle">Trafic et signalements à Kinshasa</div><div class="mapleg" id="leg"></div></div>
+  <div class="side">
+    <div class="card"><h2>Congestion d’aujourd’hui, heure par heure <small id="curveNote">estimation</small></h2><svg id="curve" viewBox="0 0 520 170" preserveAspectRatio="none" style="height:170px"></svg></div>
+    <div class="card"><h2>Points chauds <small>maintenant</small></h2><table id="hot"></table></div>
+  </div>
+  <div class="card half"><h2>Signalements par type <small>ouverts</small></h2><div id="kinds"></div></div>
+  <div class="card half"><h2>Activité des 7 derniers jours</h2><svg id="week" viewBox="0 0 400 160" style="height:160px"></svg><div class="sub" id="weekLeg"></div></div>
+  <div class="card half"><h2>Membres par commune</h2><div id="communes"></div><h2 style="margin-top:16px">Moyen de transport</h2><div id="vehicles"></div></div>
+  <p class="note" id="note"></p>
+</main>
+<script type="module" src="./dashboard/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ln">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0b1622">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kinshasa Flow">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Kinshasa Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1622;--bg2:#0f1d2c;--panel:#132538;--panel2:#1a2f45;--ink:#f1f5f9;--soft:#9fb2c6;--mute:#6b8199;--yel:#facc15;--yel2:#fde047;--g:#22c55e;--o:#f59e0b;--r:#ef4444;--dr:#b91c1c;--line:#223a54;--blue:#38bdf8;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--nav:66px}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#050b12;color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;margin:0;letter-spacing:-.2px}
+#phone{position:relative;max-width:480px;height:100%;margin:0 auto;background:var(--bg);overflow:hidden;box-shadow:0 0 0 1px #16283a}
+.brand{font:800 20px/1 Archivo,Inter,sans-serif;letter-spacing:-.3px}.brand b{color:var(--yel)}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--yel);display:grid;place-items:center;color:#0b1622;flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--panel2);color:var(--soft);border:1px solid var(--line)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:14px;font-weight:700;background:var(--panel2);border:1px solid var(--line)}
+.btn.pri{background:var(--yel);color:#0b1622;border-color:var(--yel)}
+.btn.block{width:100%}
+.muted{color:var(--soft)}.small{font-size:12.5px}
+.toast{position:absolute;left:16px;right:16px;bottom:calc(var(--nav) + var(--sab) + 14px);z-index:60;padding:12px 14px;border-radius:14px;background:#f1f5f9;color:#0b1622;font-weight:600;box-shadow:0 10px 30px #0008;animation:up .25s ease}
+@keyframes up{from{transform:translateY(12px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+
+/* ───── Sign-in ───── */
+#auth{position:absolute;inset:0;z-index:40;overflow-y:auto;background:radial-gradient(120% 60% at 50% 0%,#1b3452 0%,var(--bg) 60%);padding:calc(var(--sat) + 28px) 22px 30px}
+#auth .hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;margin-bottom:22px}
+#auth .hero .logo{width:64px;height:64px;border-radius:20px;box-shadow:0 12px 40px #facc1533}
+#auth .hero p{margin:0;color:var(--soft);max-width:300px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:16px}
+.seg button{min-height:42px;border-radius:10px;font-weight:700;color:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.field{display:block;margin-bottom:12px}
+.field span{display:block;font-size:12.5px;color:var(--soft);margin:0 0 5px 2px;font-weight:600}
+.field input,.field select{width:100%;height:50px;border-radius:14px;border:1px solid var(--line);background:#0e1c2b;padding:0 14px;outline:none}
+.field input:focus,.field select:focus{border-color:var(--yel)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:38px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-weight:600;font-size:13.5px;color:var(--soft);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--yel);color:#0b1622;border-color:var(--yel)}
+.err{color:#fecaca;background:#3b0d12;border:1px solid #7f1d1d;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:14px 0}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.secure{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:16px;font-size:12px;color:var(--mute)}
+
+/* ───── Screens and bottom menu ───── */
+.screen{position:absolute;inset:0 0 calc(var(--nav) + var(--sab)) 0;overflow-y:auto;overflow-x:hidden;animation:fade .2s ease}
+.screen.pad{padding:calc(var(--sat) + 14px) 16px 22px}
+#s-map{overflow:hidden;animation:none}
+nav#tabs{position:absolute;left:0;right:0;bottom:0;z-index:30;height:calc(var(--nav) + var(--sab));padding-bottom:var(--sab);display:grid;grid-template-columns:repeat(5,1fr);background:rgba(11,22,34,.97);border-top:1px solid var(--line);backdrop-filter:blur(10px)}
+nav#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mute);font-size:11px;font-weight:600}
+nav#tabs button svg{width:24px;height:24px}
+nav#tabs button[aria-current=page]{color:var(--yel)}
+nav#tabs .fab{position:relative}
+nav#tabs .fab span.b{position:absolute;top:-22px;width:58px;height:58px;border-radius:50%;background:var(--yel);color:#0b1622;display:grid;place-items:center;box-shadow:0 8px 24px #facc1544,0 0 0 6px var(--bg)}
+nav#tabs .fab span.b svg{width:28px;height:28px}
+nav#tabs .fab em{font-style:normal;margin-top:30px}
+
+/* ───── Home ───── */
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.top .grow{flex:1}
+.avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#facc15,#f59e0b);color:#0b1622;display:grid;place-items:center;font:800 15px Archivo,Inter;flex:none}
+.idx{padding:16px;display:grid;grid-template-columns:120px 1fr;gap:14px;align-items:center;background:linear-gradient(160deg,#17314d,#122438)}
+.gauge{position:relative;width:120px;height:120px}
+.gauge svg{width:120px;height:120px;transform:rotate(-90deg)}
+.gauge .v{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge .v b{font:800 34px/1 Archivo,Inter}
+.gauge .v small{font-size:11px;color:var(--soft)}
+.idx h3{font-size:13px;color:var(--soft);font-weight:600;font-family:Inter;text-transform:uppercase;letter-spacing:.5px}
+.idx .say{font:700 18px/1.25 Archivo,Inter;margin:4px 0 8px}
+.fc{display:flex;gap:6px;flex-wrap:wrap}
+.sec{display:flex;align-items:baseline;justify-content:space-between;margin:20px 2px 10px}
+.sec h2{font-size:17px}
+.curve{padding:12px 12px 6px}
+.curve svg{width:100%;height:110px;display:block}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.stat{padding:10px 6px;text-align:center}
+.stat b{display:block;font:800 20px/1.1 Archivo,Inter}
+.stat span{font-size:11px;color:var(--soft)}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.row .grow{flex:1}
+.row .t{font-weight:700;font-size:14.5px;line-height:1.25}
+.row .s{font-size:12.5px;color:var(--soft)}
+.bar{height:6px;border-radius:9px;background:#0d1b29;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;border-radius:9px}
+.go{font-size:12.5px;font-weight:700;color:var(--yel);padding:8px 0 8px 8px;white-space:nowrap}
+.quick{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.quick::-webkit-scrollbar{display:none}
+.quick button{flex:none;display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);font-weight:600;font-size:13.5px}
+.ico{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px;flex:none}
+.note{font-size:12px;color:var(--mute);margin:14px 2px 0;display:flex;gap:6px;align-items:flex-start}
+
+/* ───── Map ───── */
+#map{position:absolute;inset:0}
+.mtop{position:absolute;left:12px;right:12px;top:calc(var(--sat) + 10px);z-index:5;display:flex;flex-direction:column;gap:8px}
+.search{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border-radius:16px;background:rgba(19,37,56,.96);border:1px solid var(--line);box-shadow:0 8px 30px #0007}
+.search input{flex:1;background:none;border:0;outline:none;height:100%}
+.sugg{max-height:46vh;overflow-y:auto;background:rgba(19,37,56,.98);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 30px #0007}
+.sugg button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+.sugg button:last-child{border-bottom:0}
+.modes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.modes::-webkit-scrollbar{display:none}
+.modes .chip{flex:none;background:rgba(19,37,56,.95);min-height:34px;font-size:12.5px;padding:0 11px}
+.modes .chip[aria-pressed=true]{background:var(--yel);color:#0b1622}
+.modes .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
+.fab-r{position:absolute;right:12px;z-index:5;width:46px;height:46px;border-radius:14px;background:rgba(19,37,56,.96);border:1px solid var(--line);display:grid;place-items:center;box-shadow:0 6px 20px #0006}
+.legend{position:absolute;left:12px;z-index:5;display:flex;gap:10px;align-items:center;padding:7px 11px;border-radius:12px;background:rgba(19,37,56,.94);border:1px solid var(--line);font-size:11.5px;font-weight:600}
+.legend i{display:inline-block;width:16px;height:5px;border-radius:4px;margin-right:4px;vertical-align:middle}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:8;background:var(--bg2);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:8px 16px 16px;box-shadow:0 -12px 40px #0008;animation:up .25s ease;max-height:62%;overflow-y:auto}
+.sheet .grab{width:40px;height:5px;border-radius:5px;background:#2b445f;margin:0 auto 10px}
+.rt{display:flex;gap:12px;align-items:center;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--panel);margin-bottom:8px;width:100%;text-align:left}
+.rt[aria-pressed=true]{border-color:var(--yel);box-shadow:inset 0 0 0 1px var(--yel)}
+.rt .m{font:800 24px/1 Archivo,Inter}
+.rt .m small{font-size:12px;font-weight:600;color:var(--soft);margin-left:2px}
+.spans{display:flex;height:6px;border-radius:6px;overflow:hidden;margin-top:6px;background:#0d1b29}
+.badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#14532d;color:#bbf7d0}
+.maplibregl-ctrl-attrib{font-size:10px;background:rgba(11,22,34,.7)!important;color:var(--soft)}
+.maplibregl-ctrl-attrib a{color:var(--soft)}
+.inc-pin{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;border:2px solid #fff;box-shadow:0 4px 12px #0008;cursor:pointer}
+.me-pin{width:20px;height:20px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 8px #38bdf833}
+.maplibregl-popup-content{background:var(--panel);color:var(--ink);border-radius:14px;padding:12px 14px;border:1px solid var(--line);font:14px Inter}
+.maplibregl-popup-tip{display:none}
+
+/* ───── Report sheet ───── */
+#rep{position:absolute;inset:0;z-index:35;background:#000a;display:flex;align-items:flex-end;animation:fade .15s}
+#rep .sheet{position:relative;max-height:none;width:100%;padding-bottom:calc(var(--sab) + 18px)}
+.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 10px}
+.kinds button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 6px;border-radius:18px;background:var(--panel);border:1px solid var(--line);font-weight:600;font-size:12.5px;text-align:center}
+.kinds .ico{width:50px;height:50px;border-radius:16px;font-size:24px}
+
+/* ───── Chat ───── */
+#s-chat{display:flex;flex-direction:column;overflow:hidden}
+.chat-head{padding:calc(var(--sat) + 12px) 14px 10px;border-bottom:1px solid var(--line);background:var(--bg)}
+.rooms{display:flex;gap:6px;overflow-x:auto;margin-top:10px;scrollbar-width:none}.rooms .chip{flex:none}.rooms::-webkit-scrollbar{display:none}
+.msgs{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:82%;padding:9px 12px;border-radius:16px 16px 16px 6px;background:var(--panel);border:1px solid var(--line);align-self:flex-start;animation:up .2s}
+.msg.mine{align-self:flex-end;background:#3a3410;border-color:#6b5d12;border-radius:16px 16px 6px 16px}
+.msg .n{font-size:12px;font-weight:700;color:var(--yel)}
+.msg .n em{font-style:normal;font-weight:600;color:var(--mute);margin-left:6px}
+.msg .x{white-space:pre-wrap;word-wrap:break-word}
+.msg .tag{font-size:10.5px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px}
+.compose{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--bg)}
+.compose input{flex:1;height:46px;border-radius:999px;border:1px solid var(--line);background:var(--panel);padding:0 16px;outline:none}
+.compose button.send{width:46px;height:46px;border-radius:50%;background:var(--yel);color:#0b1622;display:grid;place-items:center;flex:none}
+.compose button.share{width:46px;height:46px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+
+/* ───── Me ───── */
+.me-card{padding:20px;text-align:center;background:linear-gradient(160deg,#17314d,#122438)}
+.me-card .avatar{width:72px;height:72px;font-size:26px;margin:0 auto 10px}
+.menu{display:flex;flex-direction:column}
+.menu > a,.menu > button{display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600;width:100%;text-align:left}
+.menu > :last-child{border-bottom:0}
+.menu .grow{flex:1}
+#splash{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg)}
+#splash .logo{width:72px;height:72px;border-radius:22px;animation:pulse 1.2s ease infinite}
+@keyframes pulse{50%{transform:scale(.92)}}
+</style>
+</head>
+<body>
+<div id="phone">
+  <div id="splash"><div class="logo"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 18c4-1 5-11 9-12s5 6 7 6"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="20" cy="12" r="1.6" fill="currentColor"/></svg></div></div>
+
+  <section id="auth" hidden>
+    <div class="hero">
+      <div class="logo"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 18c4-1 5-11 9-12s5 6 7 6"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="20" cy="12" r="1.6" fill="currentColor"/></svg></div>
+      <div class="brand" style="font-size:28px">Kinshasa <b>Flow</b></div>
+      <p data-t="tagline"></p>
+    </div>
+    <div class="seg" role="tablist"><button id="aIn" aria-pressed="false" data-t="auth.in"></button><button id="aUp" aria-pressed="true" data-t="auth.up"></button></div>
+    <form id="authForm" novalidate>
+      <p class="err" id="authErr" hidden></p>
+      <label class="field up"><span data-t="auth.name"></span><input id="fName" autocomplete="name" maxlength="40"></label>
+      <label class="field"><span data-t="auth.email"></span><input id="fEmail" type="email" autocomplete="email" inputmode="email"></label>
+      <label class="field"><span data-t="auth.pw"></span><input id="fPw" type="password" autocomplete="current-password" minlength="6"></label>
+      <label class="field up"><span data-t="auth.commune"></span><select id="fCommune"></select></label>
+      <div class="field up"><span data-t="auth.vehicle"></span><div class="chips" id="fVehicle"></div></div>
+      <button class="btn pri block" id="authGo" type="submit" style="margin-top:6px"></button>
+    </form>
+    <div id="googleBox" hidden><div class="or" data-t="auth.or"></div>
+      <button class="btn block" id="googleGo"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg><span data-t="auth.google"></span></button></div>
+    <button class="btn block" id="guestGo" style="margin-top:10px;background:none" data-t="auth.guest"></button>
+    <div class="secure"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span id="secureTxt"></span></div>
+    <div style="display:flex;justify-content:center;gap:8px;margin-top:14px"><button class="chip" data-lang="ln">Lingala</button><button class="chip" data-lang="fr">Français</button></div>
+  </section>
+
+  <!-- Home: the city's traffic now -->
+  <section class="screen pad" id="s-home" hidden>
+    <div class="top">
+      <div class="avatar" id="hAvatar">K</div>
+      <div class="grow"><div class="small muted" data-t="city.now"></div><h1 id="hHello" style="font-size:21px"></h1></div>
+      <span class="pill" id="hClock"></span>
+    </div>
+    <div class="card idx">
+      <div class="gauge"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" stroke="#0d1b29" stroke-width="12" fill="none"/><circle id="gArc" cx="60" cy="60" r="50" stroke="#22c55e" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="314" stroke-dashoffset="314" style="transition:stroke-dashoffset 1s ease,stroke .5s"/></svg>
+        <div class="v"><b id="gVal">–</b><small>/ 100</small></div></div>
+      <div><h3><span data-t="idx.title"></span> · <span data-t="idx.est"></span></h3><div class="say" id="gSay"></div>
+        <div class="fc" id="gLvl"></div></div>
+    </div>
+    <div class="stats">
+      <div class="card stat"><b id="stM">–</b><span data-t="stats.members"></span></div>
+      <div class="card stat"><b id="stR">–</b><span data-t="stats.reports"></span></div>
+      <div class="card stat"><b id="stC">–</b><span data-t="stats.msgs"></span></div>
+      <div class="card stat"><b id="stN">–</b><span data-t="stats.routes"></span></div>
+    </div>
+    <div class="sec"><h2 data-t="quick"></h2></div>
+    <div class="quick" id="quick"></div>
+    <div class="sec"><h2 data-t="hot"></h2><span class="small muted" data-t="hot.sub"></span></div>
+    <div class="list" id="hot"></div>
+    <div class="sec"><h2 data-t="today.curve"></h2></div>
+    <div class="card curve"><svg id="curve" viewBox="0 0 340 110" preserveAspectRatio="none"></svg></div>
+    <div class="sec"><h2 data-t="feed"></h2></div>
+    <div class="list" id="feed"></div>
+    <p class="note" id="demoNote"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none;margin-top:2px"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span data-t="demo.note"></span></p>
+  </section>
+
+  <!-- Map: congestion, routes and reports -->
+  <section class="screen" id="s-map" hidden>
+    <div id="map"></div>
+    <div class="mtop">
+      <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <input id="q" autocomplete="off" enterkeyhint="search"><button id="qClear" hidden aria-label="clear"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="sugg" id="sugg" hidden></div>
+      <div class="modes" id="modes"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <button class="fab-r" id="locate" aria-label="locate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <div class="sheet" id="routeSheet" hidden><div class="grab"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><h2 style="font-size:17px" id="rTitle"></h2><button class="chip" id="rClear" data-t="clear"></button></div>
+      <div id="rList"></div>
+      <a class="btn pri block" id="r3d" style="text-decoration:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 11l18-8-8 18-2-8z"/></svg><span data-t="start3d"></span></a>
+    </div>
+  </section>
+
+  <!-- Chat between members -->
+  <section class="screen" id="s-chat" hidden>
+    <div class="chat-head"><h1 style="font-size:21px" data-t="tab.chat"></h1><div class="rooms" id="rooms"></div></div>
+    <div class="msgs" id="msgs"></div>
+    <form class="compose" id="compose"><button type="button" class="share" id="shareTraffic" title=""><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
+      <input id="msgIn" maxlength="500" autocomplete="off" enterkeyhint="send"><button class="send" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
+  </section>
+
+  <!-- Profile -->
+  <section class="screen pad" id="s-me" hidden>
+    <div class="card me-card"><div class="avatar" id="mAvatar">K</div><h2 id="mName" style="font-size:20px"></h2><div class="small muted" id="mSub"></div>
+      <div class="chips" style="justify-content:center;margin-top:12px" id="mTags"></div></div>
+    <div class="card menu" style="margin-top:14px">
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)"><span class="grow" data-t="me.lang"></span><button class="chip" data-lang="ln">Lingala</button><button class="chip" data-lang="fr">Français</button></div>
+      <a href="/"><span class="ico" style="background:#1e3a5f">🚗</span><span class="grow" data-t="me.3d"></span>›</a>
+      <a href="/dashboard.html"><span class="ico" style="background:#3a3410">📊</span><span class="grow" data-t="me.dash"></span>›</a>
+      <button id="mJoin" hidden><span class="ico" style="background:#14532d">✨</span><span class="grow" data-t="me.join"></span>›</button>
+      <button id="mOut"><span class="ico" style="background:#3b0d12">↩</span><span class="grow" data-t="me.out"></span></button>
+    </div>
+    <p class="note" style="justify-content:center"><span data-t="me.about"></span> · <span id="mMode"></span></p>
+  </section>
+
+  <div id="rep" hidden><div class="sheet"><div class="grab"></div><h2 style="font-size:19px" data-t="rep.title"></h2><p class="small muted" style="margin:4px 0 0" data-t="rep.where"></p><div class="kinds" id="kinds"></div></div></div>
+
+  <nav id="tabs">
+    <button data-tab="home" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span data-t="tab.home"></span></button>
+    <button data-tab="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t="tab.map"></span></button>
+    <button class="fab" id="repTab"><span class="b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><em data-t="tab.report"></em></button>
+    <button data-tab="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-t="tab.chat"></span></button>
+    <button data-tab="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span data-t="tab.me"></span></button>
+  </nav>
+</div>
+<script type="module" src="./mobile/main.ts"></script>
+</body>
+</html>

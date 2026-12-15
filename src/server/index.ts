@@ -25,7 +25,14 @@ if (demoTraffic) console.warn('DEMO_TRAFFIC=1: routes get sample traffic for tes
 const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const heights = loadHeights(fileURLToPath(new URL('../../data/kinshasa-heights', import.meta.url)));
 if (!heights) console.warn('No building-height grid in data/: buildings use map heights.');
-const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined };
+// Firebase web app settings (public by design; protect data with Firestore rules and authorised domains).
+const fb = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
+  apiKey: process.env.FIREBASE_API_KEY, projectId: process.env.FIREBASE_PROJECT_ID,
+  authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`,
+  appId: process.env.FIREBASE_APP_ID || '', messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '',
+  storageBucket: process.env.FIREBASE_STORAGE_BUCKET || '',
+} : null;
+const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb };
 // Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
 const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig });

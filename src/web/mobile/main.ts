@@ -1,0 +1,395 @@
+/**
+ * Kinshasa Flow mobile app: sign-up, home (the city now), congestion map with routes, street reports,
+ * chat between members by commune, and a profile. One page with a bottom menu, made for phones.
+ */
+import * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { demoColouredClasses, demoLevelExpression } from '../traffic-sim.ts';
+import { LEVELS, type Level, type ServedRoute } from '../../shared/traffic.ts';
+import { forecastLevel } from '../../shared/forecast.ts';
+import { AuthError, pickBackend, type Backend, type ChatMessage, type User } from './backend.ts';
+import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
+
+maplibregl.setWorkerUrl(workerUrl);
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const GOMBE: [number, number] = [15.3045, -4.3125];   // [lng, lat]
+const KIN_BOX = { w: 15.05, s: -4.65, e: 15.75, n: -4.2 };
+const inKin = (p: [number, number]) => p[0] > KIN_BOX.w && p[0] < KIN_BOX.e && p[1] > KIN_BOX.s && p[1] < KIN_BOX.n;
+const COMMUNES = ['Bandalungwa', 'Barumbu', 'Bumbu', 'Gombe', 'Kalamu', 'Kasa-Vubu', 'Kimbanseke', 'Kinshasa', 'Kintambo', 'Kisenso', 'Lemba', 'Limete', 'Lingwala',
+  'Makala', 'Maluku', 'Masina', 'Matete', 'Mont-Ngafula', "N'djili", 'Ngaba', 'Ngaliema', 'Ngiri-Ngiri', 'Nsele', 'Selembao'];
+const VEHICLES = ['car', 'taxi', 'moto', 'bus', 'foot'] as const;
+const ROOMS = ['kinshasa', 'gombe', 'limete', 'lemba', 'ngaliema', 'masina', 'kalamu'] as const;
+const KINDS = ['accident', 'police', 'works', 'pothole', 'flood', 'other'] as const;
+const KIND_ICO: Record<string, [string, string]> = { accident: ['💥', '#7f1d1d'], police: ['👮', '#1e3a8a'], works: ['🚧', '#78350f'], pothole: ['🕳️', '#44403c'], flood: ['🌊', '#155e75'], other: ['🚦', '#7c2d12'] };
+const LV_COL: Record<Level, string> = { fluide: LEVELS.fluide.color, modere: LEVELS.modere.color, bouchon: LEVELS.bouchon.color, bloque: LEVELS.bloque.color };
+
+let backend: Backend, user: User | null = null, stats: Stats | null = null, myPos: [number, number] | null = null;
+interface Incident { id: string; kind: string; lat: number; lng: number; createdAt: number; expiresAt: number; confirms: number }
+interface Stats {
+  congestion: number; hour: number; curve: number[]; hotspots: Array<{ id: string; name: string; lat: number; lng: number; ratio: number; level: Level; reports: number }>;
+  reports: { open: number; latest: Incident[] }; community: { members: number; messages: number; today: Record<string, number> }; demoTraffic: boolean;
+}
+
+// ───────── Text ─────────
+function applyText() {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-t]')) el.textContent = t(el.dataset.t as Key);
+  $<HTMLInputElement>('#q').placeholder = t('where');
+  $<HTMLInputElement>('#msgIn').placeholder = t('chat.ph');
+  for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === getLang()));
+  $('#authGo').textContent = t(authMode === 'up' ? 'auth.go.up' : 'auth.go.in');
+  $('#secureTxt').textContent = t(backend?.kind === 'firebase' ? 'auth.secure' : 'auth.local');
+  renderVehicles(); renderModes(); renderLegend(); renderRooms(); renderKinds();
+  if (user || isGuest()) { renderHome(); renderMe(); }
+}
+for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.addEventListener('click', () => { setLang(b.dataset.lang as Lang); applyText(); });
+
+function toast(msg: string) {
+  document.querySelector('.toast')?.remove();
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; $('#phone').append(d);
+  setTimeout(() => d.remove(), 3200);
+}
+const ago = (ms: number) => { const m = Math.max(1, Math.round((Date.now() - ms) / 60_000)); return m < 60 ? t('ago', { n: m }) : t('agoh', { n: Math.round(m / 60) }); };
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || 'K';
+const isGuest = () => localStorage.getItem('kf-guest') === '1';
+
+// ───────── Sign-up and sign-in ─────────
+let authMode: 'up' | 'in' = 'up', vehicle = 'car';
+function renderVehicles() {
+  $('#fVehicle').innerHTML = VEHICLES.map(v => `<button type="button" class="chip" data-v="${v}" aria-pressed="${v === vehicle}">${t(`v.${v}` as Key)}</button>`).join('');
+  for (const b of $('#fVehicle').querySelectorAll<HTMLElement>('button')) b.onclick = () => { vehicle = b.dataset.v!; renderVehicles(); };
+}
+$<HTMLSelectElement>('#fCommune').innerHTML = COMMUNES.map(c => `<option${c === 'Gombe' ? ' selected' : ''}>${c}</option>`).join('');
+function setAuthMode(m: 'up' | 'in') {
+  authMode = m; $('#aUp').setAttribute('aria-pressed', String(m === 'up')); $('#aIn').setAttribute('aria-pressed', String(m === 'in'));
+  for (const el of document.querySelectorAll<HTMLElement>('#auth .up')) el.hidden = m !== 'up';
+  $<HTMLInputElement>('#fPw').autocomplete = m === 'up' ? 'new-password' : 'current-password';
+  $('#authErr').hidden = true; applyText();
+}
+$('#aUp').onclick = () => setAuthMode('up'); $('#aIn').onclick = () => setAuthMode('in');
+function authFail(e: unknown) {
+  const code = e instanceof AuthError ? e.code : 'other';
+  $('#authErr').textContent = t(`auth.err.${code}` as Key); $('#authErr').hidden = false;
+}
+$('#authForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const go = $<HTMLButtonElement>('#authGo'); go.disabled = true; go.textContent = t('loading');
+  try {
+    const email = $<HTMLInputElement>('#fEmail').value, password = $<HTMLInputElement>('#fPw').value;
+    user = authMode === 'up'
+      ? await backend.signUp({ name: $<HTMLInputElement>('#fName').value, email, password, commune: $<HTMLSelectElement>('#fCommune').value, vehicle })
+      : await backend.signIn(email, password);
+    localStorage.removeItem('kf-guest'); enterApp();
+  } catch (e) { authFail(e); } finally { go.disabled = false; applyText(); }
+});
+$('#googleGo').onclick = async () => { try { user = await backend.google!(); localStorage.removeItem('kf-guest'); enterApp(); } catch (e) { authFail(e); } };
+$('#guestGo').onclick = () => { localStorage.setItem('kf-guest', '1'); enterApp(); };
+
+function showAuth() { $('#auth').hidden = false; $('#tabs').hidden = true; for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = true; setAuthMode(authMode); }
+function enterApp() { $('#auth').hidden = true; $('#tabs').hidden = false; applyText(); go('home'); void loadStats(); }
+
+// ───────── Bottom menu ─────────
+type Tab = 'home' | 'map' | 'chat' | 'me';
+let tab: Tab = 'home';
+function go(to: Tab) {
+  tab = to;
+  for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== `s-${to}`;
+  for (const b of document.querySelectorAll<HTMLElement>('#tabs [data-tab]')) { if (b.dataset.tab === to) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (to === 'map') openMap();
+  if (to === 'chat') openRoom(room);
+  if (to === 'me') renderMe();
+}
+for (const b of document.querySelectorAll<HTMLElement>('#tabs [data-tab]')) b.onclick = () => go(b.dataset.tab as Tab);
+
+// ───────── Home ─────────
+async function loadStats() {
+  try {
+    stats = await fetch('/api/stats').then(r => r.json()) as Stats;
+    if (backend.memberCount) { try { stats.community.members = await backend.memberCount(); } catch { /* keep the server's count */ } }
+  } catch { /* offline: keep the last numbers */ }
+  renderHome();
+}
+setInterval(() => { if (tab === 'home' && (user || isGuest())) void loadStats(); }, 30_000);
+
+function levelOfIndex(v: number): Level { return v < 30 ? 'fluide' : v < 55 ? 'modere' : v < 78 ? 'bouchon' : 'bloque'; }
+function renderHome() {
+  $('#hHello').textContent = user ? t('hello', { name: user.name.split(' ')[0] }) : t('hello.guest');
+  $('#hAvatar').textContent = user ? initials(user.name) : 'K';
+  $('#hClock').textContent = new Intl.DateTimeFormat(getLang() === 'fr' ? 'fr-FR' : 'fr-CD', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date());
+  if (!stats) return;
+  const v = stats.congestion, lv = levelOfIndex(v);
+  $('#gVal').textContent = String(v);
+  const arc = $('#gArc'); arc.style.strokeDashoffset = String(314 * (1 - v / 100)); arc.setAttribute('stroke', LV_COL[lv]);
+  $('#gSay').textContent = t(v < 30 ? 'idx.low' : v < 55 ? 'idx.mid' : v < 78 ? 'idx.high' : 'idx.max');
+  const next = (h: number) => stats!.curve[(stats!.hour + h) % 24];
+  $('#gLvl').innerHTML = [[t('fc.now'), v], [t('fc.60'), next(1)], ['+2 h', next(2)]]
+    .map(([l, x]) => `<span class="pill"><span class="dot" style="background:${LV_COL[levelOfIndex(Number(x))]}"></span>${l}</span>`).join('');
+  const c = stats.community, td = c.today ?? {};
+  $('#stM').textContent = String(c.members); $('#stR').textContent = String(stats.reports.open);
+  $('#stC').textContent = String(backend.kind === 'firebase' ? (td.message ?? 0) : c.messages); $('#stN').textContent = String(td.route ?? 0);
+  // Hot spots
+  $('#hot').innerHTML = stats.hotspots.slice(0, 5).map(h => `<div class="card row"><span class="dot" style="width:12px;height:12px;background:${LV_COL[h.level]}"></span>
+    <div class="grow"><div class="t">${esc(h.name)}</div><div class="s">${t(`lvl.${h.level}` as Key)} · ${t('speedpct', { n: Math.round(h.ratio * 100) })}${h.reports ? ` · ${h.reports} ⚠️` : ''}</div>
+    <div class="bar"><i style="width:${Math.round(100 - h.ratio * 100)}%;background:${LV_COL[h.level]}"></i></div></div>
+    <button class="go" data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}">${t('go.there')} ›</button></div>`).join('');
+  $('#quick').innerHTML = stats.hotspots.slice().sort((a, b) => a.name.localeCompare(b.name)).map(h =>
+    `<button data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}"><span class="dot" style="background:${LV_COL[h.level]}"></span>${esc(h.name.replace(/\s*\(.*\)/, ''))}</button>`).join('');
+  for (const b of document.querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => { const [x, y] = b.dataset.go!.split(',').map(Number); go('map'); routeTo([x, y], b.dataset.name!); };
+  // Curve of the day
+  const w = 340, hgt = 110, pts = stats.curve.map((y, i) => [i * (w / 23), hgt - 10 - (y / 100) * (hgt - 22)]);
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const nx = pts[stats.hour][0], ny = pts[stats.hour][1];
+  $('#curve').innerHTML = `<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4444" stop-opacity=".45"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></linearGradient></defs>
+    <path d="${path}L${w},${hgt}L0,${hgt}Z" fill="url(#cg)"/><path d="${path}" fill="none" stroke="#facc15" stroke-width="2.2"/>
+    <line x1="${nx}" x2="${nx}" y1="0" y2="${hgt}" stroke="#f1f5f9" stroke-dasharray="3 3" stroke-opacity=".6"/><circle cx="${nx}" cy="${ny}" r="5" fill="#facc15" stroke="#0b1622" stroke-width="2"/>
+    ${[0, 6, 12, 18].map(h => `<text x="${h * (w / 23) + 2}" y="${hgt - 1}" fill="#6b8199" font-size="9" font-family="Inter">${h}h</text>`).join('')}`;
+  // Reports feed
+  const feed = stats.reports.latest;
+  $('#feed').innerHTML = feed.length ? feed.slice(0, 5).map(i => `<div class="card row"><span class="ico" style="background:${KIND_ICO[i.kind]?.[1]}">${KIND_ICO[i.kind]?.[0]}</span>
+    <div class="grow"><div class="t">${t(`inc.${i.kind}` as Key)}</div><div class="s">${ago(i.createdAt)}${i.confirms ? ' · ' + t('confirms', { n: i.confirms }) : ''}</div></div>
+    <button class="go" data-go="${i.lng},${i.lat}" data-name="${esc(t(`inc.${i.kind}` as Key))}">${t('go.there')} ›</button></div>`).join('')
+    : `<div class="card row muted small">${t('feed.none')}</div>`;
+  for (const b of $('#feed').querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => { const [x, y] = b.dataset.go!.split(',').map(Number); go('map'); map?.flyTo({ center: [x, y], zoom: 15 }); };
+  $('#demoNote').hidden = !stats.demoTraffic;
+}
+
+// ───────── Map ─────────
+let map: MLMap | null = null, fcAhead = 0, travel: 'car' | 'moto' | 'foot' = 'car';
+const incMarkers = new Map<string, maplibregl.Marker>();
+let meMarker: maplibregl.Marker | null = null;
+function openMap() {
+  if (map) { requestAnimationFrame(() => map!.resize()); return; }
+  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/dark', center: [15.31, -4.34], zoom: 12.2, attributionControl: { compact: true }, pitchWithRotate: false });
+  map.on('style.load', () => {
+    const m = map!;
+    // Make the base map calmer so the traffic colours stand out.
+    for (const l of m.getStyle().layers ?? []) if (l.type === 'line' && (l as { source?: string }).source === 'openmaptiles' && /road|highway|transportation/.test(l.id)) m.setPaintProperty(l.id, 'line-opacity', 0.35);
+    const filter: maplibregl.FilterSpecification = ['all', ['match', ['get', 'class'], demoColouredClasses, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
+    const w = (k: number): maplibregl.ExpressionSpecification => ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1.2 * k, 13, 2.6 * k, 16, 8 * k, 19, 22 * k];
+    m.addLayer({ id: 'kf-glow', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.18, 'line-width': w(3), 'line-blur': 4 } });
+    m.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': demoLevelExpression(LV_COL), 'line-opacity': 0.95, 'line-width': w(1) } });
+    m.addSource('traffic', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    m.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', layout: { 'line-cap': 'round' },
+      paint: { 'line-color': ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, LV_COL.bloque], 'line-width': w(1.4) } });
+    m.addSource('routes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    m.addLayer({ id: 'alts', type: 'line', source: 'routes', filter: ['==', ['get', 'main'], false], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#64748b', 'line-width': w(2.2), 'line-opacity': 0.85 } });
+    m.addLayer({ id: 'route-case', type: 'line', source: 'routes', filter: ['==', ['get', 'main'], true], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#facc15', 'line-width': w(3.6) } });
+    m.addSource('spans', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    m.addLayer({ id: 'route', type: 'line', source: 'spans', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, 'bloque', LV_COL.bloque, '#38bdf8'], 'line-width': w(2.2) } });
+    applyForecast(); void loadIncidents(); void loadTraffic();
+  });
+  map.on('moveend', () => { void loadIncidents(); void loadTraffic(); });
+  map.on('click', 'alts', e => { const i = Number(e.features?.[0]?.properties?.i); if (Number.isFinite(i)) pickRoute(i); });
+  if (location.search.includes('debug')) (window as unknown as { kfMap: MLMap }).kfMap = map;
+  locate(false);
+}
+function applyForecast() {
+  if (!map?.getLayer('kf-streets')) return;
+  const lv = ['fluide', 'modere', 'bouchon', 'bloque'] as const;
+  const to = Object.fromEntries(lv.map(l => [l, LV_COL[forecastLevel(l, new Date(), fcAhead)]])) as Record<Level, string>;
+  map.setPaintProperty('kf-streets', 'line-color', demoLevelExpression(to)); map.setPaintProperty('kf-glow', 'line-color', demoLevelExpression(to));
+}
+function bbox() { const b = map!.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(n => n.toFixed(5)).join(','); }
+async function loadTraffic() {
+  if (!map?.getSource('traffic') || map.getZoom() < 11.5) return;
+  const b = map.getBounds(); if (b.getEast() - b.getWest() > 0.9) return;
+  try { (map.getSource('traffic') as GeoJSONSource).setData(await fetch(`/api/traffic?bbox=${bbox()}`).then(r => r.json())); } catch { /* keep */ }
+}
+async function loadIncidents() {
+  if (!map) return;
+  let list: Incident[] = [];
+  try { list = (await fetch(`/api/incidents?bbox=${bbox()}`).then(r => r.json()) as { incidents: Incident[] }).incidents; } catch { return; }
+  const keep = new Set(list.map(i => i.id));
+  for (const [id, mk] of incMarkers) if (!keep.has(id)) { mk.remove(); incMarkers.delete(id); }
+  for (const i of list) {
+    if (incMarkers.has(i.id)) continue;
+    const el = document.createElement('div'); el.className = 'inc-pin'; el.style.background = KIND_ICO[i.kind]?.[1] ?? '#333'; el.textContent = KIND_ICO[i.kind]?.[0] ?? '⚠️';
+    const pop = new maplibregl.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${t(`inc.${i.kind}` as Key)}</b><div class="small muted">${ago(i.createdAt)}${i.confirms ? ' · ' + t('confirms', { n: i.confirms }) : ''}</div>
+      <button class="chip" style="margin-top:8px" data-still="${i.id}">👍 ${t('still')}</button>`);
+    pop.on('open', () => { const b = document.querySelector<HTMLElement>(`[data-still="${i.id}"]`); if (b) b.onclick = async () => { await fetch(`/api/incidents/${i.id}/vote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"still":true}' }); pop.remove(); toast(t('rep.sent')); }; });
+    incMarkers.set(i.id, new maplibregl.Marker({ element: el }).setLngLat([i.lng, i.lat]).setPopup(pop).addTo(map));
+  }
+}
+function locate(fly: boolean) {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(p => {
+    const pos: [number, number] = [p.coords.longitude, p.coords.latitude];
+    myPos = pos;
+    if (!map) return;
+    if (!meMarker) { const el = document.createElement('div'); el.className = 'me-pin'; meMarker = new maplibregl.Marker({ element: el }); }
+    meMarker.setLngLat(pos).addTo(map);
+    if (fly && inKin(pos)) map.flyTo({ center: pos, zoom: 15 });
+  }, () => { if (fly) toast(getLang() === 'fr' ? 'Position introuvable : autorisez la localisation.' : 'Esika ozali emonani te.'); }, { enableHighAccuracy: true, timeout: 8000 });
+}
+$('#locate').onclick = () => locate(true);
+
+function renderModes() {
+  const fc: Array<[number, Key]> = [[0, 'fc.now'], [30, 'fc.30'], [60, 'fc.60']];
+  $('#modes').innerHTML = (['car', 'moto', 'foot'] as const).map(m => `<button class="chip" data-mode="${m}" aria-pressed="${m === travel}">${m === 'car' ? '🚗' : m === 'moto' ? '🏍️' : '🚶'} ${t(`mode.${m}` as Key)}</button>`).join('')
+    + `<span class="sep"></span>` + fc.map(([n, k]) => `<button class="chip" data-fc="${n}" aria-pressed="${n === fcAhead}">${t(k)}</button>`).join('');
+  for (const b of $('#modes').querySelectorAll<HTMLElement>('[data-mode]')) b.onclick = () => { travel = b.dataset.mode as typeof travel; renderModes(); if (lastDest) routeTo(lastDest.pos, lastDest.name); };
+  for (const b of $('#modes').querySelectorAll<HTMLElement>('[data-fc]')) b.onclick = () => { fcAhead = Number(b.dataset.fc); renderModes(); applyForecast(); };
+}
+function renderLegend() {
+  $('#legend').style.bottom = '34px';
+  $('#legend').innerHTML = (['fluide', 'modere', 'bouchon', 'bloque'] as const).map(l => `<span><i style="background:${LV_COL[l]}"></i>${t(`lvl.${l}` as Key)}</span>`).join('');
+  $('#locate').style.bottom = '84px';
+}
+
+// Search: landmarks first, then streets from the geocoder.
+let searchTimer = 0;
+$<HTMLInputElement>('#q').addEventListener('input', () => {
+  const q = $<HTMLInputElement>('#q').value.trim(); $('#qClear').hidden = !q;
+  clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void suggest(q, false), 250);
+});
+// Street search goes to OpenStreetMap's geocoder, which asks for searches on submit only, never while typing.
+$<HTMLInputElement>('#q').addEventListener('keydown', e => { if (e.key === 'Enter') void suggest($<HTMLInputElement>('#q').value.trim(), true); });
+$<HTMLInputElement>('#q').addEventListener('focus', () => void suggest($<HTMLInputElement>('#q').value.trim(), false));
+$('#qClear').onclick = () => { $<HTMLInputElement>('#q').value = ''; $('#qClear').hidden = true; $('#sugg').hidden = true; };
+async function suggest(q: string, streets: boolean) {
+  const items: Array<{ name: string; sub: string; pos: [number, number] }> = [];
+  try { for (const p of (await fetch(`/api/places?q=${encodeURIComponent(q)}`).then(r => r.json())).places) items.push({ name: p.name, sub: '📍 Kinshasa', pos: [p.lng, p.lat] }); } catch { /* none */ }
+  if (streets && q.length >= 3) try {
+    const r = await fetch(`/api/streets?q=${encodeURIComponent(q)}`); if (r.ok) for (const s of (await r.json()).streets ?? []) {
+      const g = s.geometry; const c = g?.type === 'LineString' ? g.coordinates[Math.floor(g.coordinates.length / 2)] : g?.type === 'MultiLineString' ? g.coordinates[0][0] : null;
+      if (c) items.push({ name: s.name, sub: `🛣️ ${s.commune ?? 'Kinshasa'}`, pos: [c[0], c[1]] });
+    }
+  } catch { /* street search not set up */ }
+  const box = $('#sugg');
+  box.innerHTML = items.slice(0, 10).map((it, i) => `<button data-i="${i}"><span class="ico" style="width:32px;height:32px;background:var(--panel2);font-size:15px">${it.sub.slice(0, 2)}</span><span><div style="font-weight:600">${esc(it.name)}</div><div class="small muted">${esc(it.sub.slice(2).trim())}</div></span></button>`).join('');
+  box.hidden = !items.length;
+  for (const b of box.querySelectorAll<HTMLElement>('button')) b.onclick = () => { const it = items[Number(b.dataset.i)]; box.hidden = true; $<HTMLInputElement>('#q').value = it.name; $<HTMLInputElement>('#q').blur(); routeTo(it.pos, it.name); };
+}
+
+// Routes with traffic.
+let routes: ServedRoute[] = [], picked = 0, lastDest: { pos: [number, number]; name: string } | null = null;
+function along(coords: Array<[number, number]>) {
+  const d = [0]; for (let i = 1; i < coords.length; i++) {
+    const [x1, y1] = coords[i - 1], [x2, y2] = coords[i], k = Math.cos((y1 * Math.PI) / 180);
+    d.push(d[i - 1] + Math.hypot((x2 - x1) * k, y2 - y1) * 111_320);
+  } return d;
+}
+function slice(coords: Array<[number, number]>, d: number[], from: number, to: number) {
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < coords.length; i++) if (d[i] >= from && d[i] <= to) out.push(coords[i]);
+  return out.length >= 2 ? out : null;
+}
+async function routeTo(dest: [number, number], name: string) {
+  lastDest = { pos: dest, name };
+  if (!map) openMap();
+  const from = myPos && inKin(myPos) ? myPos : GOMBE;
+  $('#routeSheet').hidden = false; $('#rTitle').textContent = name; $('#rList').innerHTML = `<p class="muted">${t('loading')}</p>`;
+  try {
+    const r = await fetch(`/api/route?from=${from[1]},${from[0]}&to=${dest[1]},${dest[0]}&mode=${travel}`);
+    if (!r.ok) throw new Error(String(r.status));
+    routes = (await r.json()).routes as ServedRoute[];
+  } catch { $('#rList').innerHTML = `<p class="muted">${t('err.route')}</p>`; return; }
+  const draw = () => {
+    if (!map!.getSource('routes')) { map!.once('style.load', draw); return; }
+    pickRoute(0);
+    const b = new maplibregl.LngLatBounds(); for (const c of routes[0].coords) b.extend(c);
+    map!.fitBounds(b, { padding: { top: 150, bottom: Math.round(innerHeight * 0.42), left: 40, right: 40 }, duration: 900 });
+  };
+  draw();
+}
+function pickRoute(i: number) {
+  picked = i;
+  (map!.getSource('routes') as GeoJSONSource).setData({ type: 'FeatureCollection', features: routes.map((r, k) => ({ type: 'Feature', properties: { main: k === i, i: k }, geometry: { type: 'LineString', coordinates: r.coords } })) });
+  const r = routes[i], d = along(r.coords);
+  const feats: GeoJSON.Feature[] = [{ type: 'Feature', properties: { level: 'none' }, geometry: { type: 'LineString', coordinates: r.coords } }];
+  for (const s of r.spans) { const c = slice(r.coords, d, s.fromM, s.toM); if (c) feats.push({ type: 'Feature', properties: { level: s.level }, geometry: { type: 'LineString', coordinates: c } }); }
+  (map!.getSource('spans') as GeoJSONSource).setData({ type: 'FeatureCollection', features: feats });
+  $('#rList').innerHTML = routes.map((x, k) => {
+    const min = Math.round(x.trafficDurationS / 60), delay = Math.max(0, Math.round((x.trafficDurationS - x.durationS) / 60));
+    const bar = x.spans.map(s => `<i style="flex:${Math.max(1, s.toM - s.fromM)};background:${LV_COL[s.level]}"></i>`).join('') || `<i style="flex:1;background:${LV_COL.fluide}"></i>`;
+    return `<button class="rt" data-r="${k}" aria-pressed="${k === i}"><div class="m">${min}<small>${t('min')}</small></div>
+      <div style="flex:1"><div style="display:flex;gap:6px;align-items:center"><b>${(x.distanceM / 1000).toFixed(1)} km</b>${k === 0 ? `<span class="badge">${t('fastest')}</span>` : ''}</div>
+      <div class="small muted">${delay ? t('delay', { n: delay }) : t('nodelay')}</div><div class="spans">${bar}</div></div></button>`;
+  }).join('');
+  for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
+  $<HTMLAnchorElement>('#r3d').href = '/';
+}
+$('#rClear').onclick = () => {
+  $('#routeSheet').hidden = true; routes = []; lastDest = null; $<HTMLInputElement>('#q').value = '';
+  for (const s of ['routes', 'spans']) (map?.getSource(s) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
+};
+
+// ───────── Reports ─────────
+function renderKinds() {
+  $('#kinds').innerHTML = KINDS.map(k => `<button data-k="${k}"><span class="ico" style="background:${KIND_ICO[k][1]}">${KIND_ICO[k][0]}</span>${t(`inc.${k}` as Key)}</button>`).join('');
+  for (const b of $('#kinds').querySelectorAll<HTMLElement>('[data-k]')) b.onclick = () => void sendReport(b.dataset.k!);
+}
+$('#repTab').onclick = () => { $('#rep').hidden = false; locate(false); };
+$('#rep').addEventListener('click', e => { if (e.target === $('#rep')) $('#rep').hidden = true; });
+async function sendReport(kind: string) {
+  const at = myPos && inKin(myPos) ? myPos : map ? (map.getCenter().toArray() as [number, number]) : GOMBE;
+  $('#rep').hidden = true;
+  try {
+    const r = await fetch('/api/incidents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, lat: at[1], lng: at[0] }) });
+    if (!r.ok) throw new Error();
+    toast(t('rep.sent')); void loadStats(); if (map) { void loadIncidents(); map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) }); }
+  } catch { toast(t('rep.fail')); }
+}
+
+// ───────── Chat ─────────
+let room: string = 'kinshasa', stopRoom: (() => void) | null = null;
+function renderRooms() {
+  $('#rooms').innerHTML = ROOMS.map(r => `<button class="chip" data-room="${r}" aria-pressed="${r === room}"># ${t(`room.${r}` as Key)}</button>`).join('');
+  for (const b of $('#rooms').querySelectorAll<HTMLElement>('[data-room]')) b.onclick = () => openRoom(b.dataset.room!);
+}
+function openRoom(r: string) {
+  room = r; renderRooms(); stopRoom?.(); $('#msgs').innerHTML = `<p class="muted small" style="text-align:center">${t('loading')}</p>`;
+  stopRoom = backend.watchRoom(r, renderMsgs);
+}
+function renderMsgs(msgs: ChatMessage[]) {
+  const box = $('#msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.innerHTML = msgs.map(m => {
+    const mine = user && m.userId === user.id;
+    const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date(m.createdAt));
+    return `<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div><div class="x">${esc(m.text)}</div></div>`;
+  }).join('') || `<p class="muted small" style="text-align:center">💬</p>`;
+  if (atEnd || msgs.at(-1)?.userId === user?.id) box.scrollTop = box.scrollHeight;
+}
+$('#compose').addEventListener('submit', async e => {
+  e.preventDefault();
+  const inp = $<HTMLInputElement>('#msgIn'), text = inp.value.trim(); if (!text) return;
+  if (!user) { toast(t('chat.signin')); return; }
+  inp.value = '';
+  try { await backend.send(room, user, text); } catch { inp.value = text; toast(t('auth.err.other')); }
+});
+$('#shareTraffic').onclick = () => {
+  const at = myPos && inKin(myPos) ? myPos : GOMBE;
+  const near = stats?.hotspots.slice().sort((a, b) => Math.hypot(a.lng - at[0], a.lat - at[1]) - Math.hypot(b.lng - at[0], b.lat - at[1]))[0];
+  if (!near) return;
+  $<HTMLInputElement>('#msgIn').value = `🚦 ${near.name} : ${t(`lvl.${near.level}` as Key)}`; $<HTMLInputElement>('#msgIn').focus();
+};
+
+// ───────── Profile ─────────
+function renderMe() {
+  $('#mAvatar').textContent = user ? initials(user.name) : 'K';
+  $('#mName').textContent = user?.name ?? 'Kinshasa Flow';
+  $('#mSub').textContent = user ? `${user.email}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
+  $('#mTags').innerHTML = user ? [user.commune && `📍 ${esc(user.commune)}`, `${t(`v.${user.vehicle}` as Key)}`].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join('') : '';
+  $('#mJoin').hidden = !!user; $('#mOut').hidden = !user;
+  $('#mMode').textContent = backend.kind === 'firebase' ? 'Firebase' : 'serveur démo';
+}
+$('#mOut').onclick = async () => { await backend.signOut(); user = null; localStorage.removeItem('kf-guest'); stopRoom?.(); showAuth(); };
+$('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); };
+
+// ───────── Start ─────────
+(async () => {
+  setLang(getLang());
+  backend = await pickBackend();
+  $('#googleBox').hidden = !backend.google;
+  try { user = await backend.current(); } catch { user = null; }
+  applyText();
+  $('#splash').hidden = true;
+  if (user || isGuest()) enterApp(); else showAuth();
+  if (location.hash === '#map') go('map');
+})();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

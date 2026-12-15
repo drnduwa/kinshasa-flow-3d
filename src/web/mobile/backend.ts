@@ -1,0 +1,123 @@
+/**
+ * Accounts and chat. With Firebase settings from the server (/api/config), sign-in uses Firebase Authentication
+ * (e-mail and Google) and chat uses Cloud Firestore. Without them, the app's own server keeps accounts and chat,
+ * so the demo works before the Firebase project exists.
+ */
+export interface User { id: string; name: string; email: string; commune: string; vehicle: string; createdAt: number }
+export interface ChatMessage { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample?: boolean }
+export interface SignUp { name: string; email: string; password: string; commune: string; vehicle: string }
+export type FirebaseSettings = Record<string, string>;
+
+export interface Backend {
+  kind: 'firebase' | 'local';
+  current(): Promise<User | null>;
+  signUp(s: SignUp): Promise<User>;
+  signIn(email: string, password: string): Promise<User>;
+  google?(): Promise<User>;
+  signOut(): Promise<void>;
+  /** Calls back with the room's latest messages whenever they change; returns a stop function. */
+  watchRoom(room: string, cb: (msgs: ChatMessage[]) => void): () => void;
+  send(room: string, user: User, text: string): Promise<void>;
+  memberCount?(): Promise<number>;
+}
+
+export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'other') { super(code); } }
+
+const count = (what: string) => fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what }) }).catch(() => {});
+
+// ───────── Local: the app's own server ─────────
+export function localBackend(): Backend {
+  const key = 'kf-token';
+  const auth = () => ({ authorization: `Bearer ${localStorage.getItem(key) ?? ''}` });
+  async function call<T>(path: string, body?: unknown): Promise<T> {
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...auth() }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new AuthError((['email', 'password', 'name', 'exists', 'credentials'].includes(j.error) ? j.error : 'other') as AuthError['code']);
+    return j as T;
+  }
+  return {
+    kind: 'local',
+    async current() { if (!localStorage.getItem(key)) return null; try { return (await call<{ member: User }>('/api/me')).member; } catch { return null; } },
+    async signUp(s) { const r = await call<{ member: User; token: string }>('/api/auth/signup', s); localStorage.setItem(key, r.token); return r.member; },
+    async signIn(email, password) { const r = await call<{ member: User; token: string }>('/api/auth/login', { email, password }); localStorage.setItem(key, r.token); return r.member; },
+    async signOut() { await call('/api/auth/logout', {}).catch(() => {}); localStorage.removeItem(key); },
+    watchRoom(room, cb) {
+      let stop = false, msgs: ChatMessage[] = [];
+      const tick = async () => {
+        if (stop) return;
+        try {
+          const after = msgs.at(-1)?.createdAt ?? 0;
+          const r = await fetch(`/api/chat?room=${encodeURIComponent(room)}&after=${after}`).then(x => x.json()) as { messages: ChatMessage[] };
+          if (r.messages.length) { msgs = [...msgs, ...r.messages].slice(-150); cb(msgs); } else if (!after) cb(msgs);
+        } catch { /* try again on the next tick */ }
+        if (!stop) setTimeout(tick, 2500);
+      };
+      void tick();
+      return () => { stop = true; };
+    },
+    async send(room, _user, text) { await call('/api/chat', { room, text }); },
+  };
+}
+
+// ───────── Firebase: Authentication + Firestore ─────────
+export async function firebaseBackend(settings: FirebaseSettings): Promise<Backend> {
+  const [{ initializeApp }, A, F] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+  const app = initializeApp(settings);
+  const auth = A.getAuth(app);
+  const db = F.getFirestore(app);
+  await auth.authStateReady();
+
+  const profile = async (u: import('firebase/auth').User, extra?: Partial<User>): Promise<User> => {
+    const ref = F.doc(db, 'users', u.uid);
+    const snap = await F.getDoc(ref);
+    if (!snap.exists() || extra) {
+      const p = { name: extra?.name ?? u.displayName ?? (u.email ?? 'Membre').split('@')[0], email: u.email ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car', createdAt: Date.now() };
+      await F.setDoc(ref, p, { merge: true });
+      if (!snap.exists()) void count('signup');
+      return { id: u.uid, ...p };
+    }
+    const d = snap.data() as Omit<User, 'id'>;
+    return { id: u.uid, ...d };
+  };
+  const wrap = (e: unknown): never => {
+    const c = String((e as { code?: string }).code ?? '');
+    throw new AuthError(c.includes('email-already') ? 'exists' : c.includes('invalid-email') ? 'email' : c.includes('weak-password') ? 'password'
+      : c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') ? 'credentials' : 'other');
+  };
+  return {
+    kind: 'firebase',
+    async current() { return auth.currentUser ? profile(auth.currentUser) : null; },
+    async signUp(s) {
+      if (s.name.trim().length < 2) throw new AuthError('name');
+      try {
+        const c = await A.createUserWithEmailAndPassword(auth, s.email.trim(), s.password);
+        await A.updateProfile(c.user, { displayName: s.name.trim() });
+        return await profile(c.user, { name: s.name.trim(), commune: s.commune, vehicle: s.vehicle });
+      } catch (e) { if (e instanceof AuthError) throw e; return wrap(e); }
+    },
+    async signIn(email, password) {
+      try { const c = await A.signInWithEmailAndPassword(auth, email.trim(), password); void count('login'); return await profile(c.user); } catch (e) { return wrap(e); }
+    },
+    async google() {
+      try { const c = await A.signInWithPopup(auth, new A.GoogleAuthProvider()); return await profile(c.user); } catch (e) { return wrap(e); }
+    },
+    async signOut() { await A.signOut(auth); },
+    watchRoom(room, cb) {
+      const q = F.query(F.collection(db, 'rooms', room, 'messages'), F.orderBy('createdAt', 'desc'), F.limit(80));
+      return F.onSnapshot(q, snap => cb(snap.docs.map(d => ({ id: d.id, room, ...(d.data() as Omit<ChatMessage, 'id' | 'room'>) })).reverse()), () => cb([]));
+    },
+    async send(room, user, text) {
+      await F.addDoc(F.collection(db, 'rooms', room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now() });
+      void count('message');
+    },
+    async memberCount() { const s = await F.getCountFromServer(F.collection(db, 'users')); return s.data().count; },
+  };
+}
+
+export async function pickBackend(): Promise<Backend> {
+  try {
+    const cfg = await fetch('/api/config').then(r => r.json()) as { firebase?: FirebaseSettings | null };
+    if (cfg.firebase?.apiKey) return await firebaseBackend(cfg.firebase);
+  } catch (e) { console.warn('Firebase unavailable, using the local server', e); }
+  return localBackend();
+}
