@@ -15,7 +15,7 @@ import type { Vehicle } from '../shared/traffic.ts';
 import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
 import { identity, type Caller } from './identity.ts';
-import { maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
+import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleTraffic } from './google-traffic.ts';
 import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
@@ -280,7 +280,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (!pack || !op || phone.replace(/\D/g, '').length < 9) return reply.code(400).send({ error: 'pack, operator and phone' });
     const t = now();
     const p: Payment = { id: newPaymentId(), uid: c.uid, pack: pack.id, tokens: pack.tokens, amount: pack.price, currency: pack.currency, operator: op,
-      phone: maskPhone(phone), status: 'pending', provider: payments.id, createdAt: t, updatedAt: t };
+      phone: maskPhone(phone), status: 'pending', provider: payments.id, live: payments.live, createdAt: t, updatedAt: t };
     await wallet.savePayment(p);
     try {
       const r = await payments.start({ ...p, phone }, `${publicBaseUrl}/app.html?pay=${p.id}`);
@@ -431,6 +431,24 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
 
   // ───────── Numbers for the dashboard ─────────
   app.get('/api/stats', async () => stats(now()));
+  /** How the app makes money today: real token sales (totals only), and what members do that tokens pay for. */
+  app.get('/api/business', async (_req, reply) => {
+    reply.header('cache-control', 'public, max-age=30');
+    const all = await wallet.paidPayments();
+    const real = all.filter(isRealSale), tests = all.filter(p => !isRealSale(p));
+    const byPack = PACKS.map(k => ({ pack: k.id, name: k.name, tokens: k.tokens, price: k.price, currency: k.currency,
+      sold: real.filter(p => p.pack === k.id).length }));
+    const c = stats(now()).community;
+    const weekOf = (what: string) => c.week.filter(w => w.what === what).reduce((a, w) => a + w.n, 0);
+    return {
+      payments: { provider: payments.id, live: payments.live },
+      sales: { count: real.length, amount: real.reduce((a, p) => a + p.amount, 0), currency: 'CDF', tokens: real.reduce((a, p) => a + p.tokens, 0),
+        first: real.at(-1)?.createdAt ?? null, last: real[0]?.createdAt ?? null, byPack },
+      testPayments: tests.length,
+      tokens: TOKENS, packs: PACKS,
+      usage: { members: c.members, routesWeek: weekOf('route'), assistantWeek: weekOf('assistant'), reportsWeek: weekOf('report') },
+    };
+  });
   function stats(t: number) {
     const c = kinClock(new Date(t));
     // City congestion index (0–100): the usual Kinshasa curve for this hour, nudged by open reports. An estimate until trips build up.

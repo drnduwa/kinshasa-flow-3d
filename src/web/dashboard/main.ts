@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { demoColouredClasses, demoLevelExpression } from '../traffic-sim.ts';
 import { LEVELS, type Level } from '../../shared/traffic.ts';
+import { renderBusiness } from './business.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
@@ -95,3 +96,4 @@ async function refresh() {
 const tick = () => { $('#clock').textContent = 'Kinshasa ' + new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date()); };
 tick(); setInterval(tick, 1000);
 void refresh(); setInterval(refresh, 15_000);
+void renderBusiness($('#business')); setInterval(() => void renderBusiness($('#business')), 60_000);

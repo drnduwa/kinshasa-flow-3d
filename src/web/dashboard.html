@@ -48,6 +48,16 @@ svg{display:block;width:100%}
 .note{grid-column:span 12;color:var(--mute);font-size:12px}
 @media (max-width:1100px){.kpi{grid-column:span 4}#mapCard,.side,.half{grid-column:span 12}}
 @media (max-width:640px){main{padding:14px}.kpi{grid-column:span 6}header{padding:12px 14px}}
+.biz{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.bizcol h3{font-size:13px;margin:14px 0 6px;color:var(--soft)}
+.tag{display:inline-block;font:700 11px Inter;letter-spacing:.6px;padding:4px 9px;border-radius:999px;margin-bottom:10px}
+.tag.real{background:#14532d;color:#86efac}.tag.plan{background:#3b2f0b;color:#fde68a}
+.big{font:800 34px/1.1 Archivo,Inter;color:#4ade80;margin-bottom:4px}
+.mini td{padding:6px 4px;font-size:13px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips span{background:#0b1826;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}
+.stream{border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+.stream span{font-size:12.5px;color:var(--yel);text-align:right}.stream .sub{grid-column:span 2}.stream.star{border-color:#a16207}.stream.b2b{display:block;background:#1a1606}
+.fc th,.fc td{text-align:right;padding:7px 6px;font-size:13px}.fc th:first-child,.fc td:first-child{text-align:left}.fc th{color:var(--mute);font-weight:600}.fc tr.tot td{font-weight:800}
+@media (max-width:900px){.biz{grid-template-columns:1fr}}
 .maplibregl-ctrl-attrib{font-size:10px;background:rgba(8,18,28,.7)!important}
 .maplibregl-ctrl-attrib a{color:var(--soft)}
 </style>
@@ -78,6 +88,7 @@ svg{display:block;width:100%}
   <div class="card half"><h2>Signalements par type <small>ouverts</small></h2><div id="kinds"></div></div>
   <div class="card half"><h2>Activité des 7 derniers jours</h2><svg id="week" viewBox="0 0 400 160" style="height:160px"></svg><div class="sub" id="weekLeg"></div></div>
   <div class="card half"><h2>Membres par commune</h2><div id="communes"></div><h2 style="margin-top:16px">Moyen de transport</h2><div id="vehicles"></div></div>
+  <section class="card" id="business" style="grid-column:span 12"></section>
   <p class="note" id="note"></p>
 </main>
 <script type="module" src="./dashboard/main.ts"></script>

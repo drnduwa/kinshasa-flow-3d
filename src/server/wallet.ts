@@ -26,7 +26,12 @@ export const OPERATORS = ['mpesa', 'orange', 'airtel', 'afrimoney'] as const;
 
 export interface LedgerLine { at: number; delta: number; reason: string; ref: string | null }
 export interface Payment { id: string; uid: string; pack: string; tokens: number; amount: number; currency: string; operator: string; phone: string;
-  status: 'pending' | 'paid' | 'failed'; provider: 'test' | 'optgateway'; createdAt: number; updatedAt: number }
+  status: 'pending' | 'paid' | 'failed'; provider: 'test' | 'optgateway'; createdAt: number; updatedAt: number;
+  /** True when real money moved (OPTGateway live keys). Older records lack it: see isRealSale. */
+  live?: boolean }
+/** Live OPTGateway payments started on 15 Dec 2026 at 17:54 UTC (server log); earlier OPTGateway records were tests. */
+export const LIVE_PAYMENTS_SINCE = Date.UTC(2026, 11, 15, 17, 54);
+export const isRealSale = (p: Payment) => p.status === 'paid' && p.provider === 'optgateway' && (p.live ?? p.createdAt >= LIVE_PAYMENTS_SINCE);
 
 export interface WalletStore {
   kind: 'firestore' | 'sqlite';
@@ -37,6 +42,8 @@ export interface WalletStore {
   history(uid: string, limit?: number): Promise<LedgerLine[]>;
   savePayment(p: Payment): Promise<void>;
   payment(id: string): Promise<Payment | null>;
+  /** Paid payments, newest first, for the revenue figures (no phone numbers leave the server). */
+  paidPayments(limit?: number): Promise<Payment[]>;
   /** A member's profile picture as a data: URL (small JPEG), or null. */
   photo(uid: string): Promise<string | null>;
   setPhoto(uid: string, dataUrl: string | null): Promise<void>;
@@ -75,6 +82,10 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
     },
     async savePayment(p: Payment) { db.prepare('INSERT INTO payments (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(p.id, JSON.stringify(p)); },
     async payment(id: string) { const r = db.prepare('SELECT data FROM payments WHERE id = ?').get(id) as { data: string } | undefined; return r ? JSON.parse(r.data) as Payment : null; },
+    async paidPayments(limit = 2000) {
+      return (db.prepare('SELECT data FROM payments').all() as Array<{ data: string }>).map(r => JSON.parse(r.data) as Payment)
+        .filter(p => p.status === 'paid').sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+    },
     async photo(uid: string) { const r = db.prepare('SELECT data FROM photos WHERE uid = ?').get(uid) as { data: string } | undefined; return r?.data ?? null; },
     async setPhoto(uid: string, data: string | null) {
       if (data) db.prepare('INSERT INTO photos (uid, data) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data').run(uid, data);
@@ -120,6 +131,10 @@ export async function firestoreWallet(serviceAccountJson: string): Promise<Walle
     },
     async savePayment(p) { await db.collection('payments').doc(p.id).set(p); },
     async payment(id) { const d = await db.collection('payments').doc(id).get(); return d.exists ? d.data() as Payment : null; },
+    async paidPayments(limit = 2000) {
+      const q = await db.collection('payments').where('status', '==', 'paid').limit(limit).get();
+      return q.docs.map(d => d.data() as Payment).sort((a, b) => b.createdAt - a.createdAt);
+    },
     async photo(uid) { const d = await db.collection('photos').doc(uid).get(); return d.exists ? String(d.data()?.data ?? '') || null : null; },
     async setPhoto(uid, data) { const ref = db.collection('photos').doc(uid); if (data) await ref.set({ data, at: Date.now() }); else await ref.delete(); },
   };
