@@ -422,6 +422,9 @@ $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); s
   applyText();
   $('#splash').hidden = true;
   if (user || isGuest()) enterApp(); else welcome();
+  // Back from OPTGateway's payment page: ?pay=KF-…&session_id=cs_…&status=…
+  const back = new URLSearchParams(location.search), payId = back.get('pay');
+  if (payId) { history.replaceState(null, '', location.pathname); if (user) void wallet.returned(payId, back.get('session_id') ?? ''); }
   if (location.hash === '#map') go('map');
 })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

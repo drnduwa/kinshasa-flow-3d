@@ -237,7 +237,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       phone: maskPhone(phone), status: 'pending', provider: payments.id, createdAt: t, updatedAt: t };
     await wallet.savePayment(p);
     try {
-      const r = await payments.start({ ...p, phone }, `${publicBaseUrl}/app.html#wallet`, `${publicBaseUrl}/api/wallet/webhook/${payments.id}`);
+      const r = await payments.start({ ...p, phone }, `${publicBaseUrl}/app.html?pay=${p.id}`);
       return { payment: p, checkoutUrl: r.checkoutUrl, test: payments.id === 'test' };
     } catch (e) {
       await wallet.savePayment({ ...p, status: 'failed', updatedAt: now() });
@@ -245,9 +245,21 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       return reply.code(502).send({ error: 'provider' });
     }
   });
-  app.get<{ Params: { id: string } }>('/api/wallet/payment/:id', async (req, reply) => {
-    const c = await who(req.headers.authorization), p = await wallet.payment(req.params.id);
+  /** The member comes back from the payment page. With session_id, the server asks OPTGateway for the real status:
+   *  the address the member came back on proves nothing by itself. */
+  app.get<{ Params: { id: string }; Querystring: { session_id?: string } }>('/api/wallet/payment/:id', async (req, reply) => {
+    const c = await who(req.headers.authorization); let p = await wallet.payment(req.params.id);
     if (!c || !p || p.uid !== c.uid) return reply.code(404).send({ error: 'payment' });
+    const sid = String(req.query.session_id ?? '');
+    if (p.status === 'pending' && p.provider === 'optgateway' && sid && payments.retrieve) {
+      try {
+        const s = await payments.retrieve(sid);
+        if (s && s.id === p.id && s.state !== 'pending') {
+          if (s.state === 'paid' && (s.amount !== p.amount || s.currency !== p.currency)) req.log.warn({ s, p }, 'payment amount mismatch');
+          else p = await settle(p.id, s.state === 'paid') ?? p;
+        }
+      } catch (e) { req.log.warn({ err: e }, 'payment status check failed'); }
+    }
     return { payment: p, balance: await wallet.open(c.uid, now()) };
   });
   async function settle(id: string, paid: boolean) {
@@ -269,12 +281,14 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     sub.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
     sub.post('/api/wallet/webhook/optgateway', async (req, reply) => {
       if (!payments.webhook) return reply.code(404).send({ error: 'not configured' });
-      const ev = payments.webhook(String(req.body ?? ''), req.headers);
-      if (!ev) return reply.code(401).send({ error: 'signature' });
+      const ev = payments.webhook(String(req.body ?? ''), req.headers, now());
+      if (!ev) return reply.code(400).send({ error: 'signature' });
+      // Answer 2xx to every signed event, or OPTGateway sends it again for hours.
+      if ('ignore' in ev || ev.state === 'pending') return { ok: true, ignored: true };
       const p = await wallet.payment(ev.id);
-      if (!p) return reply.code(404).send({ error: 'payment' });
-      if (ev.paid && (ev.amount !== p.amount || ev.currency !== p.currency)) { req.log.warn({ ev, p }, 'amount mismatch'); return reply.code(409).send({ error: 'amount' }); }
-      await settle(p.id, ev.paid);
+      if (!p || p.provider !== 'optgateway') return { ok: true, ignored: true };
+      if (ev.state === 'paid' && (ev.amount !== p.amount || ev.currency !== p.currency)) { req.log.warn({ ev, p }, 'amount mismatch'); return { ok: true, ignored: true }; }
+      await settle(p.id, ev.state === 'paid');
       return { ok: true };
     });
   });
