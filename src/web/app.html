@@ -9,8 +9,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Kinshasa Flow">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Kinshasa Flow</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -182,13 +183,13 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .menu > :last-child{border-bottom:0}
 .menu .grow{flex:1}
 #splash{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg)}
-#splash .logo{width:72px;height:72px;border-radius:22px;animation:pulse 1.2s ease infinite}
+#splash .logo{width:96px;height:96px;background:none;border-radius:22%;animation:pulse 1.2s ease infinite;box-shadow:0 14px 44px #1d4ed866}
 @keyframes pulse{50%{transform:scale(.92)}}
 </style>
 </head>
 <body>
 <div id="phone">
-  <div id="splash"><div class="logo"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 18c4-1 5-11 9-12s5 6 7 6"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="20" cy="12" r="1.6" fill="currentColor"/></svg></div></div>
+  <div id="splash"><img class="logo" src="/logo-192.png" alt="Kinshasa Flow"></div>
 
   <section id="welcome" hidden></section>
 

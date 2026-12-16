@@ -1,5 +1,5 @@
 // Kinshasa Flow: lets the phone install the app. Pages and data always come from the network; the app shell is kept for offline start.
-const CACHE = 'kf-shell-v1';
+const CACHE = 'kf-shell-v2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/app.html', '/icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

@@ -77,14 +77,14 @@ const LEX: Array<[string, string, string]> = [
 ];
 
 const PIN = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.5 12 32 12 32s12-11.5 12-20.3C24 5.2 18.6 0 12 0z" fill="#248eeb"/><circle cx="12" cy="11.5" r="4.6" fill="#fff"/></svg>`;
-export const WORDMARK = `<span class="wm">${PIN}<span><b>KINSHASA</b><i>FL<span class="wmo">${PIN}</span>W</i></span></span>`;
+export const WORDMARK = `<span class="wm"><img class="wmi" src="/logo-64.png" alt=""><span><b>KINSHASA</b><i>FL<span class="wmo">${PIN}</span>W</i></span></span>`;
 
 function css() {
   if (document.getElementById('welcome-css')) return;
   const s = document.createElement('style'); s.id = 'welcome-css';
   s.textContent = `
 #welcome{position:absolute;inset:0;z-index:45;overflow-y:auto;overflow-x:hidden;background:#0a1019;color:#f5f1e8}
-.wm{display:inline-flex;align-items:center;gap:7px}.wm>svg{width:20px;height:27px}
+.wm{display:inline-flex;align-items:center;gap:8px}.wm>svg{width:20px;height:27px}.wm .wmi{width:32px;height:32px;border-radius:22%;flex:none}
 .wm b{display:block;font:800 9.5px/1 Inter;letter-spacing:3.2px;color:#cbd5e1}
 .wm i{display:flex;align-items:center;font:normal 22px/1 Anton,Archivo,sans-serif;letter-spacing:1px;color:#248eeb}
 .wm .wmo svg{width:13px;height:18px;margin:0 1px;transform:translateY(1px)}
