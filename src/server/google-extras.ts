@@ -62,7 +62,7 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
   }
   const json = async (url: string, init?: RequestInit) => {
     const r = await f(url, { ...init, signal: AbortSignal.timeout(6000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).replace(/\s+/g, ' ').slice(0, 200)}`);
     return r.json() as Promise<any>;
   };
 
@@ -73,9 +73,9 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
     /** A Street View photo near a point in Kinshasa, or null where Google has none (checked first, for free). */
     async streetView(lat: number, lng: number, t: number): Promise<StreetPhoto | null> {
       if (!key || !inKin(lat, lng)) return null;
-      const meta = await cached<{ pano: string | null; date: string | null }>(`svmeta:${lat.toFixed(4)},${lng.toFixed(4)}`, 30 * 86_400_000, t, async () => {
+      const meta = await cached<{ pano: string | null; date: string | null }>(`svmeta2:${lat.toFixed(4)},${lng.toFixed(4)}`, 30 * 86_400_000, t, async () => {
         if (!take('streetMeta', t)) return null;
-        const j = await json(`https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat},${lng}&radius=80&source=outdoor&key=${key}`);
+        const j = await json(`https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat},${lng}&radius=250&key=${key}`);
         return { pano: j.status === 'OK' ? String(j.pano_id) : null, date: j.date ?? null };
       });
       if (!meta?.pano) return null;
@@ -127,7 +127,7 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
         const j = await json(`https://weather.googleapis.com/v1/currentConditions:lookup?key=${key}&location.latitude=${KIN_CENTER.lat}&location.longitude=${KIN_CENTER.lng}&languageCode=fr&unitsSystem=METRIC`);
         const type = j.weatherCondition?.type ?? null, mm = Number(j.precipitation?.qpf?.quantity ?? 0);
         return { at: t, tempC: j.temperature?.degrees ?? null, feelsC: j.feelsLikeTemperature?.degrees ?? null, text: j.weatherCondition?.description?.text ?? null, type,
-          icon: j.weatherCondition?.iconBaseUri ?? null, raining: RAIN_TYPES.test(type ?? '') || mm > 0.1, heavy: HEAVY_TYPES.test(type ?? '') || mm > 2,
+          icon: j.weatherCondition?.iconBaseUri ?? null, raining: RAIN_TYPES.test(type ?? ''), heavy: HEAVY_TYPES.test(type ?? '') || (RAIN_TYPES.test(type ?? '') && mm > 2),
           rainChance: j.precipitation?.probability?.percent ?? null, humidity: j.relativeHumidity ?? null, isDay: j.isDaytime ?? null };
       });
     },
@@ -140,7 +140,7 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
         const j = await json(`https://airquality.googleapis.com/v1/currentConditions:lookup?key=${key}`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ location: { latitude: KIN_CENTER.lat, longitude: KIN_CENTER.lng }, universalAqi: true, languageCode: 'fr' }),
-        });
+        }).catch(e => { if (/HTTP 400/.test(String(e))) { log(`Google extra (air): ${(e as Error).message}`); return { indexes: [] }; } throw e; });
         const ix = (j.indexes ?? [])[0];
         if (!ix) return { at: t, aqi: null, category: null, pollutant: null, color: null };
         const c = ix.color ?? {}, hex = (v: number | undefined) => Math.round((v ?? 0) * 255).toString(16).padStart(2, '0');
