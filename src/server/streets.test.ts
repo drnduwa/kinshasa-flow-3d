@@ -17,7 +17,7 @@ test('a street the name search misses comes back as the map\'s places and Google
   const asked: string[] = [];
   const down: Geocoder = { async search(q) { asked.push(q); throw new Error('geocoder 629'); } };
   const r = await findStreets('Av kananga', down, { places: () => [], google: async q => { asked.push(`g:${q}`);
-    return [{ name: 'Avenue Kananga, Kinshasa', lat: -4.4008, lng: 15.2726 }, { name: 'Ave Kananga, Kinshasa', lat: -4.4008, lng: 15.2726 }]; } });
+    return [{ name: 'Avenue Kananga, Kinshasa', lat: -4.4008, lng: 15.2726 }, { name: 'Ave Kananga, Kinshasa', lat: -4.4008, lng: 15.2726 }, { name: 'M74J+64P, Bula, Kinshasa', lat: -4.33, lng: 15.25 }]; } });
   assert.deepEqual(asked, ['Av kananga', 'g:Avenue kananga']);
   assert.equal(r.streets.length, 0);
   assert.deepEqual(r.spots, [{ name: 'Avenue Kananga', lat: -4.4008, lng: 15.2726, kind: 'address' }]);   // same spot once

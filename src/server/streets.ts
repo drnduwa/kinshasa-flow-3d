@@ -72,7 +72,7 @@ export async function findStreets(q: string, geocoder: Geocoder | null, more: {
   const spots: Spot[] = (more.places?.(q) ?? []).slice(0, 3).map(p => ({ name: p.name, lat: p.lat, lng: p.lng, kind: 'place' as const }));
   const seen = new Set(spots.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`));
   for (const g of ((await more.google?.(expandStreetWords(q)).catch(() => null)) ?? []).slice(0, 4)) {
-    const k = `${g.lat.toFixed(4)},${g.lng.toFixed(4)}`; if (seen.has(k)) continue; seen.add(k);
+    const k = `${g.lat.toFixed(4)},${g.lng.toFixed(4)}`; if (seen.has(k) || /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/i.test(g.name)) continue; seen.add(k);   // plus codes say nothing to a reader
     spots.push({ name: g.name.replace(/,\s*Kinshasa$/i, '').replace(/^Ave\b\.?/i, 'Avenue').replace(/^Av\.\s/i, 'Avenue ').replace(/^Bd\b\.?/i, 'Boulevard'), lat: g.lat, lng: g.lng, kind: 'address' });
   }
   return { streets, spots };
