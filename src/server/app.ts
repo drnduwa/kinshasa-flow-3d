@@ -10,7 +10,7 @@ import { DemoTraffic, serveRoute, streetStates, toGeoJSON, type Mode } from './t
 import { TripBuffer } from './trips.ts';
 import { heightAt, type HeightGrid } from './heights.ts';
 import { INCIDENT_KINDS, Incidents, type IncidentKind } from './incidents.ts';
-import { streetReport, type Geocoder } from './streets.ts';
+import { findStreets, streetReport, type Geocoder } from './streets.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
@@ -219,7 +219,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const q = (req.query.q ?? '').trim();
     if (q.length < 3) return reply.code(400).send({ error: 'q: at least 3 letters' });
     if (!geocoder) return reply.code(503).send({ error: 'street search not configured (GEOCODER_URL)' });
-    try { return { streets: await geocoder.search(q) }; }
+    try { return { streets: await findStreets(q, geocoder, { places: searchPlaces, google: extras ? x => extras.geocode(x, now()) : undefined }) }; }
     catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
   });
   app.post<{ Body: { name?: string; cls?: string; geometry?: GeoJSON.LineString | GeoJSON.MultiLineString } }>('/api/street-report', async (req, reply) => {

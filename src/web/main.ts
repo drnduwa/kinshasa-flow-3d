@@ -71,6 +71,9 @@ function addOwnLayers() {
   const color: maplibregl.ExpressionSpecification = ['match', ['get', 'level'],
     'fluide', LEVELS.fluide.color, 'modere', LEVELS.modere.color, 'bouchon', LEVELS.bouchon.color, LEVELS.bloque.color];
   const width: maplibregl.ExpressionSpecification = ['interpolate', ['exponential', 2], ['zoom'], 11, 2.5, 15, 7, 18, 30, 20, 100];
+  // Google's main roads under members' trips, as on the phone map: dashed, so members' solid lines read on top.
+  map.addLayer({ id: 'traffic-google', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'google'],
+    layout: { 'line-cap': 'butt' }, paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.9, 'line-dasharray': [2, 1] } });
   map.addLayer({ id: 'traffic-live', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'live'],
     layout: { 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': width } });
   map.addLayer({ id: 'traffic-usual', type: 'line', source: 'traffic', filter: ['==', ['get', 'source'], 'usual'],
@@ -112,7 +115,7 @@ map.on('style.load', addOwnLayers);
 
 /**
  * Every main street coloured by its traffic level, wide enough to read in the tilted 3D view.
- * With DEMO_TRAFFIC the levels are samples (badge "Trafic de démonstration"); measured traffic draws on top.
+ * With DEMO_TRAFFIC the levels are pale samples (badge "Trafic : mesuré + démo"); measured traffic draws on top, bright.
  */
 function addStreetLayers() {
   if (!demoTraffic) { addLaneLines(map.getLayer('route') ? 'route' : undefined); return; }
@@ -122,9 +125,9 @@ function addStreetLayers() {
   const w = (k: number): maplibregl.ExpressionSpecification => ['interpolate', ['exponential', 2], ['zoom'], 11, 1.2 * k, 14, 3.5 * k, 17, 16 * k, 20, 110 * k];
   const before = map.getLayer('route') ? 'route' : undefined;
   map.addLayer({ id: 'kf-streets-casing', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter,
-    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b1622', 'line-opacity': 0.35, 'line-width': w(1.25) } }, before);
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b1622', 'line-opacity': 0.2, 'line-width': w(1.25) } }, before);
   map.addLayer({ id: 'kf-streets', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter,
-    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': demoLevelExpression(colours), 'line-opacity': 0.92, 'line-width': w(1) } }, before);
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': demoLevelExpression(colours), 'line-opacity': 0.55, 'line-width': w(1) } }, before);
   addLaneLines(before);
 }
 /** Up close, white edge lines and a dashed centre line, so the road reads as a road from the driver's seat. */
@@ -176,10 +179,11 @@ let eyeLevel = false;
 /** From inside the vehicle the colours tint the road (the asphalt shows through) instead of covering it, and the route is a faint guide. */
 function applyEyeLevelPaint() {
   const set = (id: string, prop: 'line-opacity', v: number) => { if (map.getLayer(id)) map.setPaintProperty(id, prop, v); };
-  set('kf-streets', 'line-opacity', eyeLevel ? 0.38 : 0.92);
-  set('kf-streets-casing', 'line-opacity', eyeLevel ? 0 : 0.35);
+  set('kf-streets', 'line-opacity', eyeLevel ? 0.3 : 0.55);
+  set('kf-streets-casing', 'line-opacity', eyeLevel ? 0 : 0.2);
   set('traffic-live', 'line-opacity', eyeLevel ? 0.45 : 1);
   set('traffic-usual', 'line-opacity', eyeLevel ? 0.35 : 0.7);
+  set('traffic-google', 'line-opacity', eyeLevel ? 0.4 : 0.9);
   set('route', 'line-opacity', eyeLevel ? 0.15 : 0.55);
   set('alts', 'line-opacity', eyeLevel ? 0.25 : 0.8);
 }
@@ -200,7 +204,7 @@ function applyForecast() {
   const to = Object.fromEntries(lv.map(l => [l, LEVELS[forecastLevel(l, new Date(), fcAhead)].color])) as Record<(typeof lv)[number], string>;
   if (map.getLayer('kf-streets')) map.setPaintProperty('kf-streets', 'line-color', demoLevelExpression(to));
   const expr: maplibregl.ExpressionSpecification = ['match', ['get', 'level'], 'fluide', to.fluide, 'modere', to.modere, 'bouchon', to.bouchon, to.bloque];
-  for (const id of ['traffic-live', 'traffic-usual']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', expr);
+  for (const id of ['traffic-google', 'traffic-live', 'traffic-usual']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', expr);
   $('#fcNote').hidden = fcAhead === 0;
   for (const b of document.querySelectorAll<HTMLElement>('[data-fc]')) b.setAttribute('aria-pressed', String(Number(b.dataset.fc) === fcAhead));
 }

@@ -9,8 +9,8 @@
 export type Lang = 'ln' | 'fr';
 
 const FR = {
-  'demo.badge': 'Trafic de démonstration',
-  'demo.badge.title': "Couleurs d'exemple pour tester, pas des mesures",
+  'demo.badge': 'Trafic : mesuré + démo',
+  'demo.badge.title': "Couleurs vives : Google et membres. Couleurs pâles : exemples de démonstration là où rien n'est encore mesuré",
   'live.badge': 'Trafic : mesuré et habituel', 'back.app': 'Retour',
   'where': 'Où allez-vous ?',
   'where.ph': 'Ex. Échangeur de Limete, aéroport…',
@@ -42,7 +42,7 @@ const FR = {
   'inc.accident': 'Accident', 'inc.police': 'Police / contrôle', 'inc.works': 'Travaux', 'inc.pothole': 'Gros trou', 'inc.flood': 'Inondation', 'inc.other': 'Autre',
   'inc.still': 'Toujours là', 'inc.gone': 'Plus là', 'inc.ago': 'il y a {min} min', 'inc.ahead': '{kind} dans {d}',
   'streets': 'Trafic d\'une rue', 'streets.ph': 'Nom de l\'avenue, ex. Kasa-Vubu', 'streets.go': 'Chercher', 'streets.none': 'Aucune rue trouvée à Kinshasa.',
-  'streets.off': 'Recherche de rues pas encore activée sur ce serveur.',
+  'streets.off': 'Recherche de rues pas encore activée sur ce serveur.', 'streets.near': 'près de {place}',
   'rep.live': 'Mesuré par des conducteurs ces 10 dernières minutes', 'rep.usual': 'Habituel à cette heure (6 dernières semaines)',
   'rep.demo': 'Trafic de démonstration : pas encore de conducteurs sur cette rue', 'rep.none': 'Pas encore de données sur cette rue',
   'rep.speed': 'Vitesse {v} km/h (libre : {f} km/h)', 'rep.delay': 'Retard : {d} min par km', 'rep.trips': '{n} trajets',
@@ -56,8 +56,8 @@ type Key = keyof typeof FR;
 
 // LINGALA TO REVIEW (see the note at the top).
 const LN: Record<Key, string> = {
-  'demo.badge': 'Trafic ya démo',
-  'demo.badge.title': 'Ba couleurs ya kotesta, ezali ya solo te',
+  'demo.badge': 'Trafic : ya solo + démo',
+  'demo.badge.title': 'Ba couleurs makasi: Google na bato. Ba couleurs pâles: ndakisa ya démo esika eza naino na mesure te',
   'live.badge': 'Trafic : oyo emonani mpe ya mikolo nyonso', 'back.app': 'Zonga',
   'where': 'Ozali kokende wapi ?',
   'where.ph': 'Ndakisa: Échangeur ya Limete, aéroport…',
@@ -89,7 +89,7 @@ const LN: Record<Key, string> = {
   'inc.accident': 'Accident', 'inc.police': 'Bapolisi / contrôle', 'inc.works': 'Misala na nzela', 'inc.pothole': 'Libulu monene', 'inc.flood': 'Mai etondi', 'inc.other': 'Eloko mosusu',
   'inc.still': 'Ezali kaka', 'inc.gone': 'Esili', 'inc.ago': 'banda min {min}', 'inc.ahead': '{kind} na {d}',
   'streets': 'Trafic ya balabala', 'streets.ph': 'Kombo ya avenue, nd. Kasa-Vubu', 'streets.go': 'Luka', 'streets.none': 'Balabala emonani te na Kinshasa.',
-  'streets.off': 'Koluka balabala ebandi naino te na serveur oyo.',
+  'streets.off': 'Koluka balabala ebandi naino te na serveur oyo.', 'streets.near': 'pembeni ya {place}',
   'rep.live': 'Bashoferi bamoni yango na miniti 10 oyo eleki', 'rep.usual': 'Ndenge ezalaka na ngonga oyo (pɔsɔ 6 eleki)',
   'rep.demo': 'Trafic ya démo : bashoferi naino te na balabala oyo', 'rep.none': 'Ba données naino te na balabala oyo',
   'rep.speed': 'Mbangu {v} km/h (soki polele : {f} km/h)', 'rep.delay': 'Retard : {d} min na km', 'rep.trips': 'mobembo {n}',

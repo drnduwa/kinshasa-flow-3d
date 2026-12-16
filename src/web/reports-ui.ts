@@ -82,7 +82,7 @@ export function reportsUi(map: MLMap, api: string, opts: { where: () => { pos: L
   }
 
   // ───────── Street search and report ─────────
-  interface Street { name: string; commune: string | null; cls: string; geometry: GeoJSON.LineString | GeoJSON.MultiLineString; bbox: [number, number, number, number] }
+  interface Street { name: string; commune: string | null; cls: string; geometry: GeoJSON.LineString | GeoJSON.MultiLineString; bbox: [number, number, number, number]; near?: string }
   async function searchStreets() {
     const q = ($('#stQ') as HTMLInputElement).value.trim(); if (q.length < 3) return;
     $('#stList').replaceChildren(); $('#stReport').hidden = true;
@@ -93,7 +93,7 @@ export function reportsUi(map: MLMap, api: string, opts: { where: () => { pos: L
     $('#stList').replaceChildren(...streets.map(s => {
       const b = document.createElement('button'); b.className = 'item';
       b.innerHTML = `<span><strong></strong><span class="meta"></span></span>`;
-      b.querySelector('strong')!.textContent = s.name; b.querySelector('.meta')!.textContent = s.commune ?? 'Kinshasa';
+      b.querySelector('strong')!.textContent = s.name; b.querySelector('.meta')!.textContent = [s.near ? t('streets.near', { place: s.near }) : '', s.commune ?? 'Kinshasa'].filter(Boolean).join(' · ');
       b.onclick = () => void showStreet(s);
       const li = document.createElement('li'); li.append(b); return li;
     }));
