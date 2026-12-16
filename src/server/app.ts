@@ -19,6 +19,7 @@ import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TO
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleStretch, type GoogleTraffic } from './google-traffic.ts';
 import { roadFeatures, type GoogleRoads } from './google-roads.ts';
+import { NEARBY_KINDS, type GoogleExtras, type NearbyKind } from './google-extras.ts';
 import { Persistence, type DocStore } from './persist.ts';
 import { docsMedia, parseMedia, sqliteMedia, type MediaFile } from './media.ts';
 import { hourOfWeek } from './geo.ts';
@@ -27,7 +28,7 @@ import { findDestination, geminiAnswer, localAnswer, nearestPlace, type Assistan
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -48,7 +49,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, docs = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, extras = null, docs = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -85,7 +86,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
   app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic,
-    sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads } }));
+    sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads }, extras: !!extras?.on }));
   /** Google's answer for a trip plus the main roads it sampled lately (free: already paid for). */
   const recentRoads = (t: number): GoogleStretch[] => { const sn = roads?.snapshot(); return sn && t - sn.at < 8 * 3_600_000 ? sn.stretches : []; };
 
@@ -274,6 +275,32 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     chatBy.set(m.id, [...recent, t]);
     return { message: community.post(room as Room, m, text, t, mediaRef) };
   });
+  // ───────── Google extras: Street View photos, places nearby, address search, weather and air (capped, cached) ─────────
+  const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+  app.get<{ Querystring: { lat?: string; lng?: string } }>('/api/streetview.jpg', async (req, reply) => {
+    const lat = num(req.query.lat), lng = num(req.query.lng);
+    const ph = extras && Number.isFinite(lat) && Number.isFinite(lng) ? await extras.streetView(lat, lng, now()) : null;
+    if (!ph) return reply.code(404).header('cache-control', 'public, max-age=3600').send();
+    return reply.header('cache-control', 'public, max-age=604800').header('x-photo-date', ph.date ?? '').type(ph.mime).send(ph.data);
+  });
+  app.get<{ Querystring: { lat?: string; lng?: string; kind?: string } }>('/api/nearby', async (req, reply) => {
+    const lat = num(req.query.lat), lng = num(req.query.lng), kind = String(req.query.kind ?? '') as NearbyKind;
+    if (!(kind in NEARBY_KINDS) || !Number.isFinite(lat) || !Number.isFinite(lng)) return reply.code(400).send({ error: 'kind, lat, lng' });
+    const places = extras ? await extras.nearby(kind, lat, lng, now()) : null;
+    reply.header('cache-control', 'public, max-age=600');
+    return { places: places ?? [], available: places !== null };
+  });
+  app.get<{ Querystring: { q?: string } }>('/api/geocode', async (req, reply) => {
+    const hits = extras ? await extras.geocode(String(req.query.q ?? ''), now()) : null;
+    reply.header('cache-control', 'public, max-age=3600');
+    return { results: hits ?? [] };
+  });
+  app.get('/api/weather', async (_req, reply) => {
+    const t = now(), [weather, air] = extras ? await Promise.all([extras.weather(t), extras.air(t)]) : [null, null];
+    reply.header('cache-control', 'public, max-age=120');
+    return { weather, air, source: weather ? 'google' : null };
+  });
+
   // ───────── Pictures and voice notes in chat (members only) ─────────
   app.post<{ Body: { kind?: string; data?: string; durS?: number } }>('/api/media', { bodyLimit: 1_200_000 }, async (req, reply) => {
     const caller = await who(req.headers.authorization);

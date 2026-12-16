@@ -1,6 +1,7 @@
 /** Starts the API. Settings come from environment variables (see .env.example). */
 import { googleTraffic } from './google-traffic.ts';
 import { googleRoads } from './google-roads.ts';
+import { googleExtras } from './google-extras.ts';
 import { docCache, firestoreDocs, type DocStore } from './persist.ts';
 import { buildApp } from './app.ts';
 import { httpOsrm } from './osrm.ts';
@@ -69,10 +70,14 @@ const roadsDaily = Number(process.env.GOOGLE_TRAFFIC_ROADS_DAILY ?? 18);
 const google = process.env.GOOGLE_TRAFFIC_KEY ? googleTraffic({ key: process.env.GOOGLE_TRAFFIC_KEY,
   dailyMax: Number(process.env.GOOGLE_TRAFFIC_DAILY_MAX) || 30, roadsMax: Number.isFinite(roadsDaily) ? roadsDaily : 18,
   log: m => console.warn(m), shared: docs ? docCache(docs) : null }) : null;
+// Street View photos, places nearby, address search, weather and air use the same server key, each with a hard daily cap.
+const extrasKey = process.env.GOOGLE_SERVER_KEY || process.env.GOOGLE_TRAFFIC_KEY;
+const extras = extrasKey && process.env.GOOGLE_EXTRAS !== '0' ? googleExtras({ key: extrasKey, docs, log: m => console.warn(m) }) : null;
 const roads = google && roadsDaily > 0 ? googleRoads({ google, docs, log: m => console.warn(m) }) : null;
+if (extras) console.warn('Google extras on: Street View photos, places nearby, address search, weather and air (capped daily)');
 console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}${roads ? `, Google main roads (${roadsDaily} calls a day)` : ''}`);
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
-  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, docs });
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 if (roads) {
   // First look 20 s after start (after Firestore has loaded), then every 15 minutes; a round runs once per window.

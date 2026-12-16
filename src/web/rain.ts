@@ -8,7 +8,12 @@ const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 
 
 export interface RainState { raining: boolean; heavy: boolean }
 
-export async function rainNow(): Promise<RainState> {
+export async function rainNow(api = '/api'): Promise<RainState> {
+  // Google's weather through our server first (its free use allows a commercial app); Open-Meteo when it is not set up.
+  try {
+    const g = await fetch(`${api}/weather`).then(r => r.ok ? r.json() : null) as { weather?: { raining: boolean; heavy: boolean } | null } | null;
+    if (g?.weather) return { raining: !!g.weather.raining, heavy: !!g.weather.heavy };
+  } catch { /* fall back */ }
   const res = await fetch(URL_NOW);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const { current } = await res.json() as { current?: { precipitation?: number; weather_code?: number } };

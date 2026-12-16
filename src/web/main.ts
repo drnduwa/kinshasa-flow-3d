@@ -217,7 +217,7 @@ function applyRain() {
   const r = $('#rain'); r.hidden = !rainReal?.raining; r.textContent = `🌧️ ${t('rain')}`;
   if (map.isStyleLoaded()) applyLook();
 }
-async function checkWeather() { try { rainReal = await rainNow(); } catch { /* keep the last answer */ } applyRain(); }
+async function checkWeather() { try { rainReal = await rainNow(API); } catch { /* keep the last answer */ } applyRain(); }
 void checkWeather(); setInterval(checkWeather, 5 * 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { void checkWeather(); updateNight(); } });
 function showView() { $('#view').textContent = view === 'street' ? t('view.street') : t('view.high'); $('#view').setAttribute('aria-pressed', String(view === 'street')); }

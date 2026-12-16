@@ -45,7 +45,7 @@ function applyText() {
   for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === getLang()));
   $('#authGo').textContent = t(authMode === 'up' ? 'auth.go.up' : 'auth.go.in');
   $('#secureTxt').textContent = t(backend?.kind === 'firebase' ? 'auth.secure' : 'auth.local');
-  renderVehicles(); renderModes(); renderLegend(); renderRooms(); renderKinds();
+  renderVehicles(); renderModes(); renderLegend(); renderRooms(); renderKinds(); renderNear(); if (extrasOn) void loadWeather();
   if (user || isGuest()) { renderHome(); renderMe(); }
 }
 for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.addEventListener('click', () => { setLang(b.dataset.lang as Lang); applyText(); });
@@ -152,6 +152,9 @@ async function loadStats() {
   renderHome();
 }
 setInterval(() => { if (tab === 'home' && (user || isGuest())) void loadStats(); }, 30_000);
+// Google extras: on when the server has its key. Weather and air refresh every 10 minutes.
+fetch('/api/config').then(r => r.json()).then((c: { extras?: boolean }) => { extrasOn = !!c.extras; renderNear(); if (extrasOn) void loadWeather(); }).catch(() => {});
+setInterval(() => { if (extrasOn && !document.hidden) void loadWeather(); }, 10 * 60_000);
 
 function levelOfIndex(v: number): Level { return v < 30 ? 'fluide' : v < 55 ? 'modere' : v < 78 ? 'bouchon' : 'bloque'; }
 function renderHome() {
@@ -173,7 +176,9 @@ function renderHome() {
   $('#hot').innerHTML = stats.hotspots.slice(0, 5).map(h => `<div class="card row"><span class="dot" style="width:12px;height:12px;background:${LV_COL[h.level]}"></span>
     <div class="grow"><div class="t">${esc(h.name)}</div><div class="s">${t(`lvl.${h.level}` as Key)} · ${t('speedpct', { n: Math.round(h.ratio * 100) })}${h.reports ? ` · ${h.reports} ⚠️` : ''}</div>
     <div class="bar"><i style="width:${Math.round(100 - h.ratio * 100)}%;background:${LV_COL[h.level]}"></i></div></div>
+    <button class="hotph" data-ph="${h.lat},${h.lng}" aria-label="${esc(t('photo'))}">📷</button>
     <button class="go" data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}">${t('go.there')} ›</button></div>`).join('');
+  for (const b of $('#hot').querySelectorAll<HTMLElement>('[data-ph]')) b.onclick = () => { const [la, ln] = b.dataset.ph!.split(',').map(Number); showPhoto(la, ln); };
   $('#quick').innerHTML = stats.hotspots.slice().sort((a, b) => a.name.localeCompare(b.name)).map(h =>
     `<button data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}"><span class="dot" style="background:${LV_COL[h.level]}"></span>${esc(h.name.replace(/\s*\(.*\)/, ''))}</button>`).join('');
   for (const b of document.querySelectorAll<HTMLElement>('[data-go]')) b.onclick = () => { const [x, y] = b.dataset.go!.split(',').map(Number); go('map'); routeTo([x, y], b.dataset.name!); };
@@ -263,7 +268,7 @@ async function loadIncidents() {
   for (const i of list) {
     if (incMarkers.has(i.id)) continue;
     const el = document.createElement('div'); el.className = 'inc-pin'; el.style.background = KIND_ICO[i.kind]?.[1] ?? '#333'; el.textContent = KIND_ICO[i.kind]?.[0] ?? '⚠️';
-    const pop = new maplibregl.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${t(`inc.${i.kind}` as Key)}</b><div class="small muted">${ago(i.createdAt)}${i.confirms ? ' · ' + t('confirms', { n: i.confirms }) : ''}</div>
+    const pop = new maplibregl.Popup({ offset: 20, closeButton: false }).setHTML(`${svImg(i.lat, i.lng)}<b>${t(`inc.${i.kind}` as Key)}</b><div class="small muted">${ago(i.createdAt)}${i.confirms ? ' · ' + t('confirms', { n: i.confirms }) : ''}</div>
       <div style="display:flex;gap:6px;margin-top:8px"><button class="chip" data-still="${i.id}">👍 ${t('still')}</button><button class="chip" data-gone="${i.id}">✋ ${t('gone')}</button></div>`);
     const vote = async (still: boolean) => {
       await fetch(`/api/incidents/${i.id}/vote`, { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ still, gps: gps() }) }).catch(() => {});
@@ -307,7 +312,7 @@ function renderLegend() {
 let searchTimer = 0;
 $<HTMLInputElement>('#q').addEventListener('input', () => {
   const q = $<HTMLInputElement>('#q').value.trim(); $('#qClear').hidden = !q;
-  clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void suggest(q, false), 250);
+  clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void suggest(q, false), 450);
 });
 // Street search goes to OpenStreetMap's geocoder, which asks for searches on submit only, never while typing.
 $<HTMLInputElement>('#q').addEventListener('keydown', e => { if (e.key === 'Enter') void suggest($<HTMLInputElement>('#q').value.trim(), true); });
@@ -322,10 +327,67 @@ async function suggest(q: string, streets: boolean) {
       if (c) items.push({ name: s.name, sub: `🛣️ ${s.commune ?? 'Kinshasa'}`, pos: [c[0], c[1]] });
     }
   } catch { /* street search not set up */ }
+  // Google address search: on Enter, or when the typed words match no known place.
+  if (extrasOn && q.length >= 4 && (streets || !items.length)) try {
+    for (const g of (await fetch(`/api/geocode?q=${encodeURIComponent(q)}`).then(r => r.json())).results ?? []) items.push({ name: g.name, sub: `🏠 ${t('addr')}`, pos: [g.lng, g.lat] });
+  } catch { /* none */ }
+  if (q !== $<HTMLInputElement>('#q').value.trim() && !streets) return;
   const box = $('#sugg');
   box.innerHTML = items.slice(0, 10).map((it, i) => `<button data-i="${i}"><span class="ico" style="width:32px;height:32px;background:var(--panel2);font-size:15px">${it.sub.slice(0, 2)}</span><span><div style="font-weight:600">${esc(it.name)}</div><div class="small muted">${esc(it.sub.slice(2).trim())}</div></span></button>`).join('');
   box.hidden = !items.length;
   for (const b of box.querySelectorAll<HTMLElement>('button')) b.onclick = () => { const it = items[Number(b.dataset.i)]; box.hidden = true; $<HTMLInputElement>('#q').value = it.name; $<HTMLInputElement>('#q').blur(); routeTo(it.pos, it.name); };
+}
+
+// ───────── Google extras: street photos, places nearby, weather and air ─────────
+/** A Street View photo of a spot, when Google has one; the image removes itself where there is none. */
+function svImg(lat: number, lng: number) {
+  return extrasOn ? `<img class="svph" src="/api/streetview.jpg?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+}
+function showPhoto(lat: number, lng: number) {
+  const z = document.createElement('div'); z.className = 'zoom';
+  const img = new Image(); img.alt = t('photo'); img.src = `/api/streetview.jpg?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`;
+  img.onerror = () => { z.remove(); toast(t('photo.none')); };
+  z.append(img); z.onclick = () => z.remove(); document.body.append(z);
+}
+let extrasOn = false;
+async function loadWeather() {
+  try {
+    const { weather: w, air: a } = await fetch('/api/weather').then(r => r.json()) as { weather: { tempC: number | null; feelsC: number | null; text: string | null; icon: string | null; rainChance: number | null } | null; air: { aqi: number | null; category: string | null; color: string | null } | null };
+    if (!w) { $('#wx').hidden = true; return; }
+    const tmp = w.tempC != null ? `${Math.round(w.tempC)}°` : '–';
+    const sub = [w.feelsC != null ? t('wx.feels', { n: Math.round(w.feelsC) }) : '', w.rainChance != null ? t('wx.rain', { n: w.rainChance }) : ''].filter(Boolean).join(' · ');
+    $('#wx').innerHTML = `${w.icon ? `<img class="wi" src="${esc(w.icon)}.svg" alt="">` : ''}<span class="tmp">${tmp}</span><span class="grow"><div class="d">Kinshasa · ${esc(w.text ?? '')}</div><div class="s">${esc(sub)}</div></span>`
+      + (a?.aqi != null ? `<span class="aq"><b style="background:${esc(a.color ?? '#94a3b8')}">${a.aqi}</b>${esc(t('wx.air'))}<br>${esc((a.category ?? '').split(' ')[0])}</span>` : '');
+    $('#wx').hidden = false;
+  } catch { /* keep the last card */ }
+}
+const NEAR_KINDS = ['fuel', 'hospital', 'pharmacy', 'market', 'bank'] as const;
+const NEAR_ICO: Record<string, string> = { fuel: '⛽', hospital: '🏥', pharmacy: '💊', market: '🛒', bank: '🏦' };
+let nearKind: string | null = null, nearMarkers: maplibregl.Marker[] = [];
+function renderNear() {
+  $('#near').hidden = !extrasOn;
+  $('#near').innerHTML = NEAR_KINDS.map(k => `<button class="chip" data-near="${k}" aria-pressed="${k === nearKind}">${t(`near.${k}` as Key)}</button>`).join('');
+  for (const b of $('#near').querySelectorAll<HTMLElement>('[data-near]')) b.onclick = () => void showNear(b.dataset.near === nearKind ? null : b.dataset.near!);
+}
+async function showNear(kind: string | null) {
+  nearKind = kind; renderNear();
+  for (const m of nearMarkers) m.remove(); nearMarkers = [];
+  if (!kind || !map) return;
+  const c = lastDest ? { lng: lastDest.pos[0], lat: lastDest.pos[1] } : map.getCenter();
+  let j: { places: Array<{ id: string; name: string; lat: number; lng: number; address: string | null }>; available: boolean };
+  try { j = await fetch(`/api/nearby?kind=${kind}&lat=${c.lat.toFixed(4)}&lng=${c.lng.toFixed(4)}`).then(r => r.json()); } catch { return; }
+  if (nearKind !== kind) return;
+  if (!j.available) { toast(t('near.busy')); return; }
+  if (!j.places.length) { toast(t('near.none')); return; }
+  const b = new maplibregl.LngLatBounds();
+  for (const p of j.places) {
+    const el = document.createElement('div'); el.className = 'np-pin'; el.textContent = NEAR_ICO[kind];
+    const pop = new maplibregl.Popup({ offset: 18, closeButton: false, maxWidth: '250px' }).setHTML(`${svImg(p.lat, p.lng)}<b>${esc(p.name)}</b>${p.address ? `<div class="small muted">${esc(p.address)}</div>` : ''}
+      <button class="chip" style="margin-top:8px" data-npgo="${p.id}">${t('go.there')} ›</button>`);
+    pop.on('open', () => { const g = document.querySelector<HTMLElement>(`[data-npgo="${p.id}"]`); if (g) g.onclick = () => { pop.remove(); void routeTo([p.lng, p.lat], p.name); }; });
+    nearMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(pop).addTo(map)); b.extend([p.lng, p.lat]);
+  }
+  if (!lastDest) map.fitBounds(b, { padding: { top: 190, bottom: 120, left: 40, right: 40 }, maxZoom: 15, duration: 700 });
 }
 
 // Routes with traffic.
@@ -391,6 +453,12 @@ function pickRoute(i: number) {
   $('#rList').insertAdjacentHTML('beforeend', sourcesLine(r));
   for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
   $<HTMLAnchorElement>('#r3d').href = '/';
+  if (lastDest) {
+    const from = myPos && inKin(myPos) ? myPos : GOMBE, mode = travel === 'foot' ? 'walking' : travel === 'moto' ? 'two-wheeler' : 'driving';
+    $<HTMLAnchorElement>('#rGmaps').href = `https://www.google.com/maps/dir/?api=1&origin=${from[1]},${from[0]}&destination=${lastDest.pos[1]},${lastDest.pos[0]}&travelmode=${mode}`;
+    const ph = $<HTMLImageElement>('#rPhoto'), src = `/api/streetview.jpg?lat=${lastDest.pos[1].toFixed(5)}&lng=${lastDest.pos[0].toFixed(5)}`;
+    if (ph.dataset.src !== src) { ph.hidden = true; ph.dataset.src = src; ph.onload = () => { ph.hidden = false; }; ph.onerror = () => { ph.hidden = true; }; ph.src = src; }
+  }
 }
 $('#rClear').onclick = () => {
   $('#routeSheet').hidden = true; routes = []; lastDest = null; $<HTMLInputElement>('#q').value = '';
