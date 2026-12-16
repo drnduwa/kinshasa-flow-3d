@@ -136,14 +136,15 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 #s-map.routing #near,#s-map.routing:not(.opts) #modes{display:none}
 #s-map.routing .search{height:44px;border-radius:14px}
 #s-map.panning .modes,#s-map.panning .legend{opacity:0;pointer-events:none}
-#routeSheet{max-height:78%;padding-top:4px}
+#routeSheet{max-height:78%;padding-top:4px;padding-bottom:40px}   /* clear of the Signaler button that rises above the tab bar */
+#s-map.routing .legend{display:none}
 #routeSheet .grab{margin:6px auto 8px;touch-action:none}
 #routeSheet .rhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;touch-action:none;cursor:grab}
 #routeSheet .rhead h2{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #rSum{display:none;margin-top:2px}
 #rOpts{flex:none;min-height:30px;font-size:12px;padding:0 10px}
 .xbtn{flex:none;width:34px;height:34px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center;color:var(--soft)}
-#routeSheet[data-state=peek]{padding-bottom:10px}
+#routeSheet[data-state=peek]{padding-bottom:36px}
 #routeSheet[data-state=peek] #rSum{display:block}
 #routeSheet[data-state=peek] .rhead{margin-bottom:0}
 #routeSheet[data-state=peek] :is(#rList,#rMore,#rPhoto,#r3d,#rOpts){display:none!important}
