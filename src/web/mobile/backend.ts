@@ -3,7 +3,7 @@
  * (e-mail and Google) and chat uses Cloud Firestore. Without them, the app's own server keeps accounts and chat,
  * so the demo works before the Firebase project exists.
  */
-export interface User { id: string; name: string; email: string; commune: string; vehicle: string; createdAt: number }
+export interface User { id: string; name: string; email: string; phone?: string; commune: string; vehicle: string; createdAt: number }
 export interface MediaRef { id: string; kind: 'image' | 'voice'; durS: number | null }
 export interface ChatMessage { id: string; room: string; userId: string; name: string; text: string; createdAt: number; sample?: boolean; media?: MediaRef | null }
 export interface SignUp { name: string; email: string; password: string; commune: string; vehicle: string }
@@ -15,6 +15,11 @@ export interface Backend {
   signUp(s: SignUp): Promise<User>;
   signIn(email: string, password: string): Promise<User>;
   google?(): Promise<User>;
+  /** Sign-up and sign-in with a phone number and a code sent by SMS (Firebase only, when switched on). */
+  phone?: {
+    send(e164: string): Promise<void>;
+    confirm(code: string, extra?: Pick<User, 'name' | 'commune' | 'vehicle'>): Promise<User>;
+  };
   signOut(): Promise<void>;
   /** Calls back with the room's latest messages whenever they change; returns a stop function. */
   watchRoom(room: string, cb: (msgs: ChatMessage[]) => void): () => void;
@@ -24,7 +29,7 @@ export interface Backend {
   auth(): Promise<Record<string, string>>;
 }
 
-export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'other') { super(code); } }
+export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'phone' | 'code' | 'toomany' | 'other') { super(code); } }
 
 const count = (what: string) => fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what }) }).catch(() => {});
 
@@ -64,7 +69,7 @@ export function localBackend(): Backend {
 }
 
 // ───────── Firebase: Authentication + Firestore ─────────
-export async function firebaseBackend(settings: FirebaseSettings): Promise<Backend> {
+export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?: boolean } = {}): Promise<Backend> {
   const [{ initializeApp }, A, F] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
   const app = initializeApp(settings);
   const auth = A.getAuth(app);
@@ -75,15 +80,17 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
     // If Firestore refuses (rules not published yet), the member still gets in with the profile from sign-up.
     try { return await storedProfile(u, extra); } catch (e) {
       console.warn('Firestore profile unavailable', e);
-      return { id: u.uid, name: extra?.name ?? u.displayName ?? (u.email ?? 'Membre').split('@')[0], email: u.email ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car',
+      return { id: u.uid, name: extra?.name ?? u.displayName ?? defaultName(u), email: u.email ?? '', phone: u.phoneNumber ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car',
         createdAt: Date.parse(u.metadata.creationTime ?? '') || Date.now() };
     }
   };
+  /** A name for a member who gave none: the start of the e-mail, or "Membre" and the last digits of the phone. */
+  const defaultName = (u: import('firebase/auth').User) => u.email ? u.email.split('@')[0] : u.phoneNumber ? `Membre ${u.phoneNumber.slice(-3)}` : 'Membre';
   const storedProfile = async (u: import('firebase/auth').User, extra?: Partial<User>): Promise<User> => {
     const ref = F.doc(db, 'users', u.uid);
     const snap = await F.getDoc(ref);
     if (!snap.exists() || extra) {
-      const p = { name: extra?.name ?? u.displayName ?? (u.email ?? 'Membre').split('@')[0], email: u.email ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car', createdAt: Date.now() };
+      const p = { name: extra?.name ?? u.displayName ?? defaultName(u), email: u.email ?? '', phone: u.phoneNumber ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car', createdAt: Date.now() };
       await F.setDoc(ref, p, { merge: true });
       if (!snap.exists()) void count('signup');
       return { id: u.uid, ...p };
@@ -96,6 +103,34 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
     throw new AuthError(c.includes('email-already') ? 'exists' : c.includes('invalid-email') ? 'email' : c.includes('weak-password') ? 'password'
       : c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') ? 'credentials' : 'other');
   };
+  /** Phone numbers: an invisible reCAPTCHA check, then Firebase sends the code by SMS (billed per SMS beyond the free daily ones). */
+  function phoneSignIn(): NonNullable<Backend['phone']> {
+    let verifier: import('firebase/auth').RecaptchaVerifier | null = null;
+    let pending: import('firebase/auth').ConfirmationResult | null = null;
+    const phoneErr = (e: unknown): never => {
+      const c = String((e as { code?: string }).code ?? '');
+      throw new AuthError(c.includes('invalid-phone') || c.includes('missing-phone') ? 'phone' : c.includes('verification-code') || c.includes('code-expired') || c.includes('session-expired') ? 'code'
+        : c.includes('too-many') || c.includes('quota') ? 'toomany' : 'other');
+    };
+    return {
+      async send(e164) {
+        try {
+          if (!document.getElementById('recap')) { const d = document.createElement('div'); d.id = 'recap'; document.body.append(d); }
+          verifier ??= new A.RecaptchaVerifier(auth, 'recap', { size: 'invisible' });
+          pending = await A.signInWithPhoneNumber(auth, e164, verifier);
+        } catch (e) { verifier?.clear(); verifier = null; document.getElementById('recap')?.remove(); return phoneErr(e); }
+      },
+      async confirm(code, extra) {
+        if (!pending) throw new AuthError('code');
+        try {
+          const c = await pending.confirm(code.replace(/\D/g, ''));
+          if (extra?.name?.trim()) await A.updateProfile(c.user, { displayName: extra.name.trim() });
+          void count(extra ? 'signup-phone' : 'login');
+          return await profile(c.user, extra ? { name: extra.name.trim(), commune: extra.commune, vehicle: extra.vehicle } : undefined);
+        } catch (e) { if (e instanceof AuthError) throw e; return phoneErr(e); }
+      },
+    };
+  }
   return {
     kind: 'firebase',
     async current() { return auth.currentUser ? profile(auth.currentUser) : null; },
@@ -113,6 +148,7 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
     async google() {
       try { const c = await A.signInWithPopup(auth, new A.GoogleAuthProvider()); return await profile(c.user); } catch (e) { return wrap(e); }
     },
+    phone: opts.phone ? phoneSignIn() : undefined,
     async signOut() { await A.signOut(auth); },
     watchRoom(room, cb) {
       // The example lines kept on the server open each room, so a new chat is not empty; members' messages come from Firestore.
@@ -134,8 +170,8 @@ export async function firebaseBackend(settings: FirebaseSettings): Promise<Backe
 
 export async function pickBackend(): Promise<Backend> {
   try {
-    const cfg = await fetch('/api/config').then(r => r.json()) as { firebase?: FirebaseSettings | null };
-    if (cfg.firebase?.apiKey) return await firebaseBackend(cfg.firebase);
+    const cfg = await fetch('/api/config').then(r => r.json()) as { firebase?: FirebaseSettings | null; phoneSignIn?: boolean };
+    if (cfg.firebase?.apiKey) return await firebaseBackend(cfg.firebase, { phone: !!cfg.phoneSignIn });
   } catch (e) { console.warn('Firebase unavailable, using the local server', e); }
   return localBackend();
 }

@@ -38,7 +38,8 @@ const fb = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
   appId: process.env.FIREBASE_APP_ID || '', messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '',
   storageBucket: process.env.FIREBASE_STORAGE_BUCKET || '',
 } : null;
-const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb };
+// Phone-number sign-in: Firebase sends codes by SMS, billed per SMS beyond 10 a day, so it is on only with PHONE_SIGNIN=1.
+const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb, phoneSignIn: process.env.PHONE_SIGNIN === '1' };
 // Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
 const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
 // Token balances in Firestore when a Firebase service account is given (JSON in FIREBASE_SERVICE_ACCOUNT), else in the SQLite file.

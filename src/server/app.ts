@@ -28,7 +28,7 @@ import { findDestination, geminiAnswer, localAnswer, nearestPlace, type Assistan
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null; phoneSignIn?: boolean } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -85,7 +85,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
-  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic,
+  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, phoneSignIn: !!(publicConfig.phoneSignIn && publicConfig.firebase), demoTraffic,
     sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads }, extras: !!extras?.on, streetView: !!extras?.streetViewOn }));
   /** Google's answer for a trip plus the main roads it sampled lately (free: already paid for). */
   const recentRoads = (t: number): GoogleStretch[] => { const sn = roads?.snapshot(); return sn && t - sn.at < 8 * 3_600_000 ? sn.stretches : []; };

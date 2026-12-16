@@ -3,6 +3,10 @@ export type Lang = 'ln' | 'fr';
 
 const FR = {
   tagline: 'Le trafic de Kinshasa, en direct, par ses habitants',
+  'auth.way.phone': '📱 Téléphone', 'auth.way.email': '✉️ E-mail', 'auth.phone': 'Votre numéro de téléphone',
+  'auth.go.sms': 'Recevoir le code par SMS', 'auth.go.code': 'Confirmer le code', 'auth.code.sent': 'Code envoyé par SMS au {n}. Écrivez-le ici :',
+  'auth.code.again': 'Changer de numéro ou renvoyer le code', 'auth.err.phone': 'Ce numéro ne semble pas valide. Exemple : 81 234 5678.',
+  'auth.err.code': 'Code incorrect ou expiré. Réessayez, ou demandez un nouveau code.', 'auth.err.toomany': 'Trop de codes demandés pour le moment. Réessayez plus tard, ou utilisez votre e-mail.',
   'auth.in': 'Se connecter', 'auth.up': "Créer un compte", 'auth.name': 'Votre nom', 'auth.email': 'E-mail', 'auth.pw': 'Mot de passe (6 caractères min.)',
   'auth.commune': 'Votre commune', 'auth.vehicle': 'Vous circulez surtout en', 'auth.go.in': 'Entrer', 'auth.go.up': 'Créer mon compte',
   'auth.google': 'Continuer avec Google', 'auth.guest': 'Visiter sans compte', 'auth.or': 'ou',
@@ -42,6 +46,10 @@ type Key = keyof typeof FR;
 
 const LN: Record<Key, string> = {
   tagline: 'Trafic ya Kinshasa, na mbala moko, na bato ya Kinshasa',
+  'auth.way.phone': '📱 Telefone', 'auth.way.email': '✉️ E-mail', 'auth.phone': 'Nimero ya telefone na yo',
+  'auth.go.sms': 'Zwa code na SMS', 'auth.go.code': 'Ndima code', 'auth.code.sent': 'Totindeli code na SMS na {n}. Koma yango awa :',
+  'auth.code.again': 'Bongola nimero to tinda code lisusu', 'auth.err.phone': 'Nimero oyo ezali malamu te. Ndakisa : 81 234 5678.',
+  'auth.err.code': 'Code ezali malamu te to eleki. Meka lisusu, to senga code ya sika.', 'auth.err.toomany': 'Bosengi code mingi sikoyo. Meka sima, to sálela e-mail na yo.',
   'auth.in': 'Kota', 'auth.up': 'Komikomisa', 'auth.name': 'Kombo na yo', 'auth.email': 'E-mail', 'auth.pw': 'Mot de passe (6 caractères)',
   'auth.commune': 'Commune na yo', 'auth.vehicle': 'Otambolaka mingi na', 'auth.go.in': 'Kota', 'auth.go.up': 'Fungola compte na ngai',
   'auth.google': 'Kota na Google', 'auth.guest': 'Tala kozanga compte', 'auth.or': 'to',

@@ -43,7 +43,7 @@ function applyText() {
   $<HTMLInputElement>('#q').placeholder = t('where');
   $<HTMLInputElement>('#msgIn').placeholder = t('chat.ph');
   for (const b of document.querySelectorAll<HTMLElement>('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === getLang()));
-  $('#authGo').textContent = t(authMode === 'up' ? 'auth.go.up' : 'auth.go.in');
+  $('#authGo').textContent = authWay === 'phone' ? t(phoneStep === 'code' ? 'auth.go.code' : 'auth.go.sms') : t(authMode === 'up' ? 'auth.go.up' : 'auth.go.in');
   $('#secureTxt').textContent = t(backend?.kind === 'firebase' ? 'auth.secure' : 'auth.local');
   renderVehicles(); renderModes(); renderLegend(); renderRooms(); renderKinds(); renderNear(); if (extrasOn) void loadWeather();
   if (user || isGuest()) { renderHome(); renderMe(); }
@@ -88,6 +88,29 @@ $('#mWallet').onclick = () => void wallet.open();
 
 // ───────── Sign-up and sign-in ─────────
 let authMode: 'up' | 'in' = 'up', vehicle = 'car';
+/** Phone (SMS code) or e-mail; phone comes first when it is switched on, since most people in Kinshasa sign up with a number. */
+let authWay: 'phone' | 'email' = 'email', phoneStep: 'number' | 'code' = 'number', phoneSentTo = '';
+function setAuthWay(w: 'phone' | 'email') {
+  authWay = backend?.phone ? w : 'email';
+  $('#wPhone').setAttribute('aria-pressed', String(authWay === 'phone')); $('#wEmail').setAttribute('aria-pressed', String(authWay === 'email'));
+  showAuthFields(); applyText();
+}
+function showAuthFields() {
+  const phone = authWay === 'phone', code = phone && phoneStep === 'code';
+  for (const el of document.querySelectorAll<HTMLElement>('#auth .em')) el.hidden = phone;
+  for (const el of document.querySelectorAll<HTMLElement>('#auth .ph')) el.hidden = !phone || code;
+  for (const el of document.querySelectorAll<HTMLElement>('#auth .ph2')) el.hidden = !code;
+  for (const el of document.querySelectorAll<HTMLElement>('#auth .up')) el.hidden = authMode !== 'up' || code;
+}
+/** A Congolese mobile number as +243 and nine digits, from what people usually type (0812345678, 812345678, +243 81…). */
+function drcNumber(raw: string): string | null {
+  let d = raw.replace(/\D/g, '');
+  if (d.startsWith('00243')) d = d.slice(5); else if (d.startsWith('243')) d = d.slice(3);
+  if (d.startsWith('0')) d = d.slice(1);
+  return /^[89]\d{8}$/.test(d) ? `+243${d}` : null;
+}
+$('#wPhone').onclick = () => setAuthWay('phone'); $('#wEmail').onclick = () => setAuthWay('email');
+$('#codeAgain').onclick = () => { phoneStep = 'number'; $<HTMLInputElement>('#fCode').value = ''; $('#authErr').hidden = true; showAuthFields(); applyText(); };
 function renderVehicles() {
   $('#fVehicle').innerHTML = VEHICLES.map(v => `<button type="button" class="chip" data-v="${v}" aria-pressed="${v === vehicle}">${t(`v.${v}` as Key)}</button>`).join('');
   for (const b of $('#fVehicle').querySelectorAll<HTMLElement>('button')) b.onclick = () => { vehicle = b.dataset.v!; renderVehicles(); };
@@ -95,7 +118,7 @@ function renderVehicles() {
 $<HTMLSelectElement>('#fCommune').innerHTML = COMMUNES.map(c => `<option${c === 'Gombe' ? ' selected' : ''}>${c}</option>`).join('');
 function setAuthMode(m: 'up' | 'in') {
   authMode = m; $('#aUp').setAttribute('aria-pressed', String(m === 'up')); $('#aIn').setAttribute('aria-pressed', String(m === 'in'));
-  for (const el of document.querySelectorAll<HTMLElement>('#auth .up')) el.hidden = m !== 'up';
+  phoneStep = 'number'; showAuthFields();
   $<HTMLInputElement>('#fPw').autocomplete = m === 'up' ? 'new-password' : 'current-password';
   $('#authErr').hidden = true; applyText();
 }
@@ -108,6 +131,20 @@ $('#authForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const go = $<HTMLButtonElement>('#authGo'); go.disabled = true; go.textContent = t('loading');
   try {
+    if (authWay === 'phone' && backend.phone) {
+      if (phoneStep === 'number') {
+        if (authMode === 'up' && $<HTMLInputElement>('#fName').value.trim().length < 2) throw new AuthError('name');
+        const n = drcNumber($<HTMLInputElement>('#fPhone').value); if (!n) throw new AuthError('phone');
+        await backend.phone.send(n);
+        phoneSentTo = `+243 ${n.slice(4, 6)} ${n.slice(6, 9)} ${n.slice(9)}`; phoneStep = 'code';
+        $('#codeInfo').textContent = t('auth.code.sent', { n: phoneSentTo }); $('#authErr').hidden = true; showAuthFields();
+        setTimeout(() => $<HTMLInputElement>('#fCode').focus(), 50);
+        return;
+      }
+      const code = $<HTMLInputElement>('#fCode').value; if (code.replace(/\D/g, '').length < 6) throw new AuthError('code');
+      user = await backend.phone.confirm(code, authMode === 'up' ? { name: $<HTMLInputElement>('#fName').value, commune: $<HTMLSelectElement>('#fCommune').value, vehicle } : undefined);
+      phoneStep = 'number'; localStorage.removeItem('kf-guest'); enterApp(); return;
+    }
     const email = $<HTMLInputElement>('#fEmail').value, password = $<HTMLInputElement>('#fPw').value;
     user = authMode === 'up'
       ? await backend.signUp({ name: $<HTMLInputElement>('#fName').value, email, password, commune: $<HTMLSelectElement>('#fCommune').value, vehicle })
@@ -652,7 +689,7 @@ function renderMe() {
   $('#mAvatar').querySelector('img')?.addEventListener('error', () => { if (rm) rm.hidden = true; });
   for (const b of $('#mPhoto').querySelectorAll<HTMLElement>('[data-ph]')) b.onclick = async () => { if (b.dataset.ph === 'set') await soc.changePhoto(); else await soc.removePhoto(); renderMe(); paintAvatar($('#hAvatar')); };
   $('#mName').textContent = user?.name ?? 'Kinshasa Flow';
-  $('#mSub').textContent = user ? `${user.email}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
+  $('#mSub').textContent = user ? `${user.email || user.phone || ''}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
   $('#mTags').innerHTML = user ? [user.commune && `📍 ${esc(user.commune)}`, `${t(`v.${user.vehicle}` as Key)}`].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join('') : '';
   $('#mJoin').hidden = !!user; $('#mOut').hidden = !user; $('#mWallet').hidden = !user;
   $('#mMode').textContent = backend.kind === 'firebase' ? 'Firebase' : 'serveur démo';
@@ -666,6 +703,7 @@ $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); s
   setLang(getLang());
   backend = await pickBackend();
   $('#googleBox').hidden = !backend.google;
+  $('#aWay').hidden = !backend.phone; setAuthWay(backend.phone ? 'phone' : 'email');
   try { user = await backend.current(); } catch { user = null; }
   applyText();
   $('#splash').hidden = true;

@@ -48,6 +48,16 @@ h1,h2,h3{font-family:Archivo,Inter,sans-serif;margin:0;letter-spacing:-.2px}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:16px}
 .seg button{min-height:42px;border-radius:10px;font-weight:700;color:var(--soft)}
 .seg button[aria-pressed=true]{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+/* Phone or e-mail: two small chips under the sign-in / sign-up switch. */
+.way{display:flex;gap:8px;justify-content:center;margin:-6px 0 14px}
+.way button{min-height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--soft);font-weight:700;font-size:13px}
+.way button[aria-pressed=true]{background:var(--yel);border-color:var(--yel);color:#0b1622}
+.phrow{display:flex;align-items:center;gap:8px;height:50px;border-radius:14px;border:1px solid var(--line);background:#0e1c2b;padding:0 0 0 12px}
+.phrow:focus-within{border-color:var(--yel)}
+.phrow b{white-space:nowrap;font-size:15px}
+.field .phrow input{border:0;height:100%;background:none;padding:0 12px 0 4px}
+.linkbtn{display:block;margin:8px auto 0;color:var(--soft);font-size:13px;font-weight:600;text-decoration:underline}
+#recap{position:fixed;bottom:0;right:0}
 .field{display:block;margin-bottom:12px}
 .field span{display:block;font-size:12.5px;color:var(--soft);margin:0 0 5px 2px;font-weight:600}
 .field input,.field select{width:100%;height:50px;border-radius:14px;border:1px solid var(--line);background:#0e1c2b;padding:0 14px;outline:none}
@@ -236,11 +246,14 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
       <p data-t="tagline"></p>
     </div>
     <div class="seg" role="tablist"><button id="aIn" aria-pressed="false" data-t="auth.in"></button><button id="aUp" aria-pressed="true" data-t="auth.up"></button></div>
+    <div class="way" id="aWay" hidden><button type="button" id="wPhone" aria-pressed="true" data-t="auth.way.phone"></button><button type="button" id="wEmail" aria-pressed="false" data-t="auth.way.email"></button></div>
     <form id="authForm" novalidate>
       <p class="err" id="authErr" hidden></p>
       <label class="field up"><span data-t="auth.name"></span><input id="fName" autocomplete="name" maxlength="40"></label>
-      <label class="field"><span data-t="auth.email"></span><input id="fEmail" type="email" autocomplete="email" inputmode="email"></label>
-      <label class="field"><span data-t="auth.pw"></span><input id="fPw" type="password" autocomplete="current-password" minlength="6"></label>
+      <label class="field em"><span data-t="auth.email"></span><input id="fEmail" type="email" autocomplete="email" inputmode="email"></label>
+      <label class="field em"><span data-t="auth.pw"></span><input id="fPw" type="password" autocomplete="current-password" minlength="6"></label>
+      <label class="field ph"><span data-t="auth.phone"></span><div class="phrow"><b>🇨🇩 +243</b><input id="fPhone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="81 234 5678" maxlength="16"></div></label>
+      <div class="field ph2" hidden><span id="codeInfo"></span><input id="fCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" style="letter-spacing:8px;text-align:center;font-size:22px;font-weight:800"><button type="button" class="linkbtn" id="codeAgain" data-t="auth.code.again"></button></div>
       <label class="field up"><span data-t="auth.commune"></span><select id="fCommune"></select></label>
       <div class="field up"><span data-t="auth.vehicle"></span><div class="chips" id="fVehicle"></div></div>
       <button class="btn pri block" id="authGo" type="submit" style="margin-top:6px"></button>
