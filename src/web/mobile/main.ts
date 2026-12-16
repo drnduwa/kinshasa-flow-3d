@@ -402,6 +402,15 @@ async function showNear(kind: string | null) {
 
 // Routes with traffic.
 let routes: ServedRoute[] = [], picked = 0, lastDest: { pos: [number, number]; name: string } | null = null;
+let lastFrom: { pos: [number, number]; gps: boolean } | null = null;
+/** "Conduire en 3D": hand the chosen route (and its alternatives) to the 3D page, which starts the drive on it at once. */
+$('#r3d').addEventListener('click', () => {
+  if (!lastDest || !routes[picked]) return;
+  try {
+    sessionStorage.setItem('kf-trip', JSON.stringify({ v: 1, at: Date.now(), dest: { name: lastDest.name, lng: lastDest.pos[0], lat: lastDest.pos[1] }, mode: travel,
+      from: lastFrom?.pos ?? routes[picked].coords[0], fromGps: !!lastFrom?.gps, route: routes[picked], routes }));
+  } catch { /* storage full or blocked: the 3D page opens as usual */ }
+});
 function along(coords: Array<[number, number]>) {
   const d = [0]; for (let i = 1; i < coords.length; i++) {
     const [x1, y1] = coords[i - 1], [x2, y2] = coords[i], k = Math.cos((y1 * Math.PI) / 180);
@@ -416,7 +425,8 @@ function slice(coords: Array<[number, number]>, d: number[], from: number, to: n
 async function routeTo(dest: [number, number], name: string) {
   lastDest = { pos: dest, name };
   if (!map) openMap();
-  const from = myPos && inKin(myPos) ? myPos : GOMBE;
+  const fromGps = !!(myPos && inKin(myPos)), from = fromGps ? myPos! : GOMBE;
+  lastFrom = { pos: from, gps: fromGps };
   $('#s-map').classList.add('routing'); setSheet('half');
   $('#routeSheet').hidden = false; $('#rTitle').textContent = name; $('#rSum').textContent = ''; $('#rList').innerHTML = `<p class="muted">${t('loading')}</p>`;
   try {
@@ -465,7 +475,7 @@ function pickRoute(i: number) {
   $('#rSum').textContent = `${mins} ${t('min')} · ${(r.distanceM / 1000).toFixed(1)} km · ${late ? t('delay', { n: late }) : t('nodelay')}`;
   renderMore();
   for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
-  $<HTMLAnchorElement>('#r3d').href = '/';
+  $<HTMLAnchorElement>('#r3d').href = '/?trip=1';
   if (lastDest) {
     const ph = $<HTMLImageElement>('#rPhoto'), src = `/api/streetview.jpg?lat=${lastDest.pos[1].toFixed(5)}&lng=${lastDest.pos[0].toFixed(5)}`;
     if (!svOn) ph.hidden = true;

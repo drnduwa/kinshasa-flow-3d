@@ -499,10 +499,32 @@ function useRoute(route: ServedRoute) {
 }
 
 // ───────── Start / stop ─────────
-async function begin(demo: boolean) {
+/** A trip handed over by the phone app's "Conduire en 3D": the route chosen there, its alternatives and where it starts. */
+interface Handoff { v: 1; at: number; dest: { name: string; lat: number; lng: number }; mode: Mode; from: LngLat; fromGps: boolean; route: ServedRoute; routes: ServedRoute[] }
+function takeHandoff(): Handoff | null {
+  let h: Handoff | null = null;
+  try { h = JSON.parse(sessionStorage.getItem('kf-trip') ?? 'null'); } catch { /* none */ }
+  sessionStorage.removeItem('kf-trip');                    // used once: a reload opens the 3D page as usual
+  const ok = (r: ServedRoute | undefined) => !!r && Array.isArray(r.coords) && r.coords.length >= 2 && Array.isArray(r.steps) && Array.isArray(r.spans);
+  if (!h || h.v !== 1 || Date.now() - h.at > 30 * 60_000 || !ok(h.route) || !Number.isFinite(h.dest?.lat) || !Number.isFinite(h.dest?.lng)) return null;
+  if (!['car', 'moto', 'foot'].includes(h.mode)) h.mode = 'car';
+  h.routes = (h.routes ?? []).filter(ok);
+  return h;
+}
+
+async function begin(demo: boolean, handoff?: Handoff) {
   if (!dest) return;
   let from: LngLat;
-  if (demo) {
+  if (handoff && !demo) {
+    // The phone app had the person's position: follow them for real, or play the drive if the GPS is not there now.
+    if (!getConsent() && mode !== 'foot') { await askConsent(); }
+    try {
+      const p = await new Promise<GeolocationPosition>((ok, ko) => navigator.geolocation.getCurrentPosition(ok, ko, { enableHighAccuracy: true, timeout: 10000 }));
+      from = [p.coords.longitude, p.coords.latitude];
+    } catch { demo = true; from = handoff.route.coords[0]; }
+  } else if (handoff) {
+    from = handoff.route.coords[0];
+  } else if (demo) {
     from = dest.id === 'mandela-30juin' ? [15.358, -4.357] : [15.298, -4.312];
   } else {
     if (!getConsent() && mode !== 'foot') { await askConsent(); }
@@ -512,13 +534,20 @@ async function begin(demo: boolean) {
     } catch { showError(t('err.gps')); return; }
   }
   let routes: ServedRoute[];
-  try { routes = await fetchRoutes(from, [dest.lng, dest.lat]); }
-  catch (e) { showError(t('err.route', { msg: (e as Error).message })); return; }
-  let route = routes[0];
-  if (routes.length > 1) {
-    const pick = await chooseRoute(routes);
-    if (!pick) return;
-    route = pick;
+  let route: ServedRoute;
+  if (handoff) {
+    // The route the person chose on the phone map, exactly: no new search, no second choice.
+    route = handoff.route; routes = handoff.routes.length ? handoff.routes : [route];
+    if (!routes.includes(route)) routes = [route, ...routes.filter(r => JSON.stringify(r.coords) !== JSON.stringify(route.coords))];
+  } else {
+    try { routes = await fetchRoutes(from, [dest.lng, dest.lat]); }
+    catch (e) { showError(t('err.route', { msg: (e as Error).message })); return; }
+    route = routes[0];
+    if (routes.length > 1) {
+      const pick = await chooseRoute(routes);
+      if (!pick) return;
+      route = pick;
+    }
   }
   drawAlternatives(routes.length > 1 ? routes : [], route);
   camHeading = bearing(route.coords[0], route.coords[1] ?? route.coords[0]);
@@ -551,6 +580,19 @@ function end(arrived = false) {
 $('#go').onclick = () => void begin(false);
 
 // ───────── Mode (car, moto, walking) and language ─────────
+// "Conduire en 3D" from the phone map: start the drive on the chosen route as soon as the map is ready.
+{
+  const h = takeHandoff();
+  if (h) {
+    const go = () => {
+      dest = { id: 'handoff', name: h.dest.name, lat: h.dest.lat, lng: h.dest.lng };
+      ($('#dest') as HTMLInputElement).value = h.dest.name;
+      setMode(h.mode);
+      void begin(!h.fromGps, h);
+    };
+    if (map.loaded()) go(); else map.once('load', () => setTimeout(go, 300));
+  }
+}
 function setMode(m: Mode) {
   mode = m; localStorage.setItem('kf-mode', m); car.setVehicle(m);
   for (const b of document.querySelectorAll<HTMLElement>('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
