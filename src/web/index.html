@@ -223,6 +223,19 @@ body.nav #fc,body.nav #fcNote{display:none}
       </div>
     </div>
 
+    <!-- A route chosen on the phone map ("Conduire en 3D"): shown ready, and nothing moves until the person picks how to go. -->
+    <div id="tripCard" class="card" hidden>
+      <label id="tripTitle"></label>
+      <div id="tripSum" style="font-weight:800;font-size:18px;margin:2px 0 2px"></div>
+      <div id="tripSub" class="muted" style="font-size:13px"></div>
+      <div id="tripNote" role="status" style="display:none;margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#7f1d1d;color:#fee2e2;font-size:13px;line-height:1.35"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn pri" id="tripGo"></button>
+        <button class="btn" id="tripPreview"></button>
+        <button class="btn" id="tripChange"></button>
+      </div>
+    </div>
+
     <div id="choices" class="card" hidden>
       <label data-i18n="choose">Choisissez votre itinéraire</label>
       <ul id="choiceList" class="list"></ul>

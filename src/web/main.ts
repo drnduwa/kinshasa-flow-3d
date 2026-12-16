@@ -516,12 +516,14 @@ async function begin(demo: boolean, handoff?: Handoff) {
   if (!dest) return;
   let from: LngLat;
   if (handoff && !demo) {
-    // The phone app had the person's position: follow them for real, or play the drive if the GPS is not there now.
+    // Real navigation on the route chosen on the phone map: it needs the phone's position, and says so if it has none.
     if (!getConsent() && mode !== 'foot') { await askConsent(); }
+    tripNote(t('trip.gpswait'), false);
     try {
-      const p = await new Promise<GeolocationPosition>((ok, ko) => navigator.geolocation.getCurrentPosition(ok, ko, { enableHighAccuracy: true, timeout: 10000 }));
+      const p = await new Promise<GeolocationPosition>((ok, ko) => navigator.geolocation.getCurrentPosition(ok, ko, { enableHighAccuracy: true, timeout: 15000 }));
       from = [p.coords.longitude, p.coords.latitude];
-    } catch { demo = true; from = handoff.route.coords[0]; }
+    } catch { tripNote(t('trip.nogps'), true); return; }
+    tripNote('', false);
   } else if (handoff) {
     from = handoff.route.coords[0];
   } else if (demo) {
@@ -560,7 +562,7 @@ async function begin(demo: boolean, handoff?: Handoff) {
     // Walking speeds would read as jams, so only car and moto trips are shared, as the vehicle chosen on screen.
     nav.stopGps = c?.share && mode !== 'foot' ? startSharing(API, mode as Vehicle, onFix) : followOnly(onFix);
   }
-  $('#start').hidden = true; $('#hud').hidden = false; $('#turn').hidden = false;
+  $('#start').hidden = true; $('#tripCard').hidden = true; $('#hud').hidden = false; $('#turn').hidden = false;
   document.body.classList.add('nav');
   applyFov();
   $('#etaSub').textContent = t('to', { name: dest.name }) + (demo ? t('demo.tag') : '') + (mode === 'foot' ? ` · ${t('mode.foot')}` : mode === 'moto' ? ` · ${t('mode.moto')}` : '');
@@ -580,18 +582,40 @@ function end(arrived = false) {
 $('#go').onclick = () => void begin(false);
 
 // ───────── Mode (car, moto, walking) and language ─────────
-// "Conduire en 3D" from the phone map: start the drive on the chosen route as soon as the map is ready.
+// "Conduire en 3D" from the phone map: the chosen route is shown ready, and nothing moves until the person
+// picks real navigation (following the phone) or the preview (the trip plays by itself).
+let tripHandoff: Handoff | null = null;
+function tripNote(text: string, bad: boolean) {
+  const n = $('#tripNote'); n.textContent = text; n.style.display = text ? 'block' : 'none';
+  n.style.background = bad ? '#7f1d1d' : '#1e3a5f'; n.style.color = bad ? '#fee2e2' : '#dbeafe';
+}
+function showTrip(h: Handoff) {
+  tripHandoff = h;
+  dest = { id: 'handoff', name: h.dest.name, lat: h.dest.lat, lng: h.dest.lng };
+  ($('#dest') as HTMLInputElement).value = h.dest.name;
+  setMode(h.mode);
+  const r = h.route, others = h.routes.filter(x => JSON.stringify(x.coords) !== JSON.stringify(r.coords));
+  drawRoute(r); drawAlternatives([r, ...others], r);
+  const box = r.coords;
+  map.fitBounds([[Math.min(...box.map(c => c[0])), Math.min(...box.map(c => c[1]))], [Math.max(...box.map(c => c[0])), Math.max(...box.map(c => c[1]))]],
+    { padding: { top: 70, bottom: 300, left: 30, right: 70 }, pitch: 0, bearing: 0, duration: 700 });
+  $('#tripTitle').textContent = t('trip.title', { name: h.dest.name });
+  $('#tripSum').textContent = `${Math.round(r.trafficDurationS / 60)} min · ${(r.distanceM / 1000).toFixed(1).replace('.', ',')} km`;
+  $('#tripSub').textContent = t('trip.sub', { mode: t(`mode.${h.mode}` as never) });
+  $('#tripGo').textContent = t('trip.go'); $('#tripPreview').textContent = t('trip.preview'); $('#tripChange').textContent = t('trip.change');
+  tripNote('', false);
+  $('#start').hidden = true; $('#choices').hidden = true; $('#tripCard').hidden = false;
+}
+$('#tripGo').onclick = () => { if (tripHandoff) void begin(false, tripHandoff); };
+$('#tripPreview').onclick = () => { if (tripHandoff) void begin(true, tripHandoff); };
+$('#tripChange').onclick = () => {
+  tripHandoff = null; $('#tripCard').hidden = true; $('#start').hidden = false;
+  drawAlternatives([], null); routeData = { type: 'FeatureCollection', features: [] }; (map.getSource('route') as GeoJSONSource | undefined)?.setData(routeData);
+  (($('#go') as HTMLButtonElement).disabled = false); (($('#demo') as HTMLButtonElement).disabled = false);
+};
 {
   const h = takeHandoff();
-  if (h) {
-    const go = () => {
-      dest = { id: 'handoff', name: h.dest.name, lat: h.dest.lat, lng: h.dest.lng };
-      ($('#dest') as HTMLInputElement).value = h.dest.name;
-      setMode(h.mode);
-      void begin(!h.fromGps, h);
-    };
-    if (map.loaded()) go(); else map.once('load', () => setTimeout(go, 300));
-  }
+  if (h) { if (map.loaded()) showTrip(h); else map.once('load', () => setTimeout(() => showTrip(h), 300)); }
 }
 function setMode(m: Mode) {
   mode = m; localStorage.setItem('kf-mode', m); car.setVehicle(m);
