@@ -30,9 +30,11 @@ const RAIN_TYPES = /RAIN|SHOWER|THUNDER|DRIZZLE|STORM/;
 const HEAVY_TYPES = /HEAVY|THUNDER|STORM/;
 const inKin = (lat: number, lng: number) => lat > -4.75 && lat < -4.0 && lng > 15.05 && lng < 15.75;
 
-interface Opts { key?: string; fetch?: typeof fetch; docs?: DocStore | null; log?: (m: string) => void; caps?: Partial<Record<Feature, number>> }
+interface Opts { key?: string; fetch?: typeof fetch; docs?: DocStore | null; log?: (m: string) => void; caps?: Partial<Record<Feature, number>>;
+  /** Off by default: Google had no Street View or air-quality data for Kinshasa when checked on 2026-12-16. */
+  streetView?: boolean; airQuality?: boolean }
 
-export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {}, caps = {} }: Opts) {
+export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {}, caps = {}, streetView: svOn = false, airQuality: airOn = false }: Opts) {
   const max = { ...EXTRA_CAPS, ...caps };
   let day = '';
   const used: Record<string, number> = {};
@@ -67,12 +69,12 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
   };
 
   return {
-    on: !!key,
+    on: !!key, streetViewOn: !!key && svOn, airOn: !!key && airOn,
     status(t: number) { roll(t); return { on: !!key, used: { ...used }, caps: max }; },
 
     /** A Street View photo near a point in Kinshasa, or null where Google has none (checked first, for free). */
     async streetView(lat: number, lng: number, t: number): Promise<StreetPhoto | null> {
-      if (!key || !inKin(lat, lng)) return null;
+      if (!key || !svOn || !inKin(lat, lng)) return null;
       const meta = await cached<{ pano: string | null; date: string | null }>(`svmeta2:${lat.toFixed(4)},${lng.toFixed(4)}`, 30 * 86_400_000, t, async () => {
         if (!take('streetMeta', t)) return null;
         const j = await json(`https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat},${lng}&radius=250&key=${key}`);
@@ -134,7 +136,7 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
 
     /** Kinshasa's air quality now, one shared answer an hour. */
     async air(t: number): Promise<Air | null> {
-      if (!key) return null;
+      if (!key || !airOn) return null;
       return cached<Air>('air:now', 60 * 60_000, t, async () => {
         if (!take('air', t)) return null;
         const j = await json(`https://airquality.googleapis.com/v1/currentConditions:lookup?key=${key}`, {

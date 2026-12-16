@@ -38,7 +38,7 @@ test('each Google extra is cached, and stops at its daily cap', async () => {
 
 test('weather and air: one shared answer, rain read from the condition', async () => {
   const { f, calls } = fakeGoogle();
-  const g = googleExtras({ key: 'k', fetch: f });
+  const g = googleExtras({ key: 'k', fetch: f, airQuality: true });
   const w = (await g.weather(T))!; await g.weather(T + 5 * 60_000);
   assert.deepEqual([w.tempC, w.raining, w.heavy, w.rainChance, w.text], [29.4, true, false, 70, 'Pluie légère']);
   assert.equal(calls.filter(c => c.includes('weather')).length, 1);
@@ -47,14 +47,20 @@ test('weather and air: one shared answer, rain read from the condition', async (
 
 test('Street View: checks for a photo first (free), serves it, and caches it in Firestore', async () => {
   const docs = memoryDocs(), one = fakeGoogle();
-  const app = buildApp({ store: new Store(':memory:'), osrm: fakeOsrm, salt: 'x'.repeat(20), now: () => T, extras: googleExtras({ key: 'k', fetch: one.f, docs }) });
+  const app = buildApp({ store: new Store(':memory:'), osrm: fakeOsrm, salt: 'x'.repeat(20), now: () => T, extras: googleExtras({ key: 'k', fetch: one.f, docs, streetView: true }) });
   const r = await app.inject('/api/streetview.jpg?lat=-4.31&lng=15.30');
   assert.equal(r.statusCode, 200); assert.equal(r.headers['content-type'], 'image/jpeg'); assert.equal(r.rawPayload.length, 6);
-  const two = fakeGoogle(), again = googleExtras({ key: 'k', fetch: two.f, docs });   // a restart
+  const two = fakeGoogle(), again = googleExtras({ key: 'k', fetch: two.f, docs, streetView: true });   // a restart
   assert.ok(await again.streetView(-4.31, 15.30, T + 1000)); assert.equal(two.calls.length, 0);
-  const none = buildApp({ store: new Store(':memory:'), osrm: fakeOsrm, salt: 'x'.repeat(20), now: () => T, extras: googleExtras({ key: 'k', fetch: fakeGoogle({ pano: false }).f }) });
+  const none = buildApp({ store: new Store(':memory:'), osrm: fakeOsrm, salt: 'x'.repeat(20), now: () => T, extras: googleExtras({ key: 'k', fetch: fakeGoogle({ pano: false }).f, streetView: true }) });
   assert.equal((await none.inject('/api/streetview.jpg?lat=-4.31&lng=15.30')).statusCode, 404);
   assert.deepEqual((await app.inject('/api/weather')).json().weather.raining, true);
   assert.equal((await app.inject('/api/nearby?kind=fuel&lat=-4.31&lng=15.30')).json().places.length, 1);
   assert.equal((await app.inject('/api/nearby?kind=casino&lat=-4.31&lng=15.30')).statusCode, 400);
+});
+
+test('Street View and air quality stay off unless turned on (no Kinshasa coverage when checked)', async () => {
+  const { f, calls } = fakeGoogle();
+  const g = googleExtras({ key: 'k', fetch: f });
+  assert.equal(await g.streetView(-4.31, 15.30, T), null); assert.equal(await g.air(T), null); assert.equal(calls.length, 0);
 });

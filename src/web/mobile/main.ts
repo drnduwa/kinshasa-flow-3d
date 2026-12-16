@@ -153,7 +153,7 @@ async function loadStats() {
 }
 setInterval(() => { if (tab === 'home' && (user || isGuest())) void loadStats(); }, 30_000);
 // Google extras: on when the server has its key. Weather and air refresh every 10 minutes.
-fetch('/api/config').then(r => r.json()).then((c: { extras?: boolean }) => { extrasOn = !!c.extras; renderNear(); if (extrasOn) void loadWeather(); }).catch(() => {});
+fetch('/api/config').then(r => r.json()).then((c: { extras?: boolean; streetView?: boolean }) => { extrasOn = !!c.extras; svOn = !!c.streetView; renderNear(); if (stats) renderHome(); if (extrasOn) void loadWeather(); }).catch(() => {});
 setInterval(() => { if (extrasOn && !document.hidden) void loadWeather(); }, 10 * 60_000);
 
 function levelOfIndex(v: number): Level { return v < 30 ? 'fluide' : v < 55 ? 'modere' : v < 78 ? 'bouchon' : 'bloque'; }
@@ -176,7 +176,7 @@ function renderHome() {
   $('#hot').innerHTML = stats.hotspots.slice(0, 5).map(h => `<div class="card row"><span class="dot" style="width:12px;height:12px;background:${LV_COL[h.level]}"></span>
     <div class="grow"><div class="t">${esc(h.name)}</div><div class="s">${t(`lvl.${h.level}` as Key)} · ${t('speedpct', { n: Math.round(h.ratio * 100) })}${h.reports ? ` · ${h.reports} ⚠️` : ''}</div>
     <div class="bar"><i style="width:${Math.round(100 - h.ratio * 100)}%;background:${LV_COL[h.level]}"></i></div></div>
-    <button class="hotph" data-ph="${h.lat},${h.lng}" aria-label="${esc(t('photo'))}">📷</button>
+    ${svOn ? `<button class="hotph" data-ph="${h.lat},${h.lng}" aria-label="${esc(t('photo'))}">📷</button>` : ''}
     <button class="go" data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}">${t('go.there')} ›</button></div>`).join('');
   for (const b of $('#hot').querySelectorAll<HTMLElement>('[data-ph]')) b.onclick = () => { const [la, ln] = b.dataset.ph!.split(',').map(Number); showPhoto(la, ln); };
   $('#quick').innerHTML = stats.hotspots.slice().sort((a, b) => a.name.localeCompare(b.name)).map(h =>
@@ -341,7 +341,7 @@ async function suggest(q: string, streets: boolean) {
 // ───────── Google extras: street photos, places nearby, weather and air ─────────
 /** A Street View photo of a spot, when Google has one; the image removes itself where there is none. */
 function svImg(lat: number, lng: number) {
-  return extrasOn ? `<img class="svph" src="/api/streetview.jpg?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+  return svOn ? `<img class="svph" src="/api/streetview.jpg?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}" alt="" loading="lazy" onerror="this.remove()">` : '';
 }
 function showPhoto(lat: number, lng: number) {
   const z = document.createElement('div'); z.className = 'zoom';
@@ -349,7 +349,7 @@ function showPhoto(lat: number, lng: number) {
   img.onerror = () => { z.remove(); toast(t('photo.none')); };
   z.append(img); z.onclick = () => z.remove(); document.body.append(z);
 }
-let extrasOn = false;
+let extrasOn = false, svOn = false;
 async function loadWeather() {
   try {
     const { weather: w, air: a } = await fetch('/api/weather').then(r => r.json()) as { weather: { tempC: number | null; feelsC: number | null; text: string | null; icon: string | null; rainChance: number | null } | null; air: { aqi: number | null; category: string | null; color: string | null } | null };
@@ -457,7 +457,8 @@ function pickRoute(i: number) {
     const from = myPos && inKin(myPos) ? myPos : GOMBE, mode = travel === 'foot' ? 'walking' : travel === 'moto' ? 'two-wheeler' : 'driving';
     $<HTMLAnchorElement>('#rGmaps').href = `https://www.google.com/maps/dir/?api=1&origin=${from[1]},${from[0]}&destination=${lastDest.pos[1]},${lastDest.pos[0]}&travelmode=${mode}`;
     const ph = $<HTMLImageElement>('#rPhoto'), src = `/api/streetview.jpg?lat=${lastDest.pos[1].toFixed(5)}&lng=${lastDest.pos[0].toFixed(5)}`;
-    if (ph.dataset.src !== src) { ph.hidden = true; ph.dataset.src = src; ph.onload = () => { ph.hidden = false; }; ph.onerror = () => { ph.hidden = true; }; ph.src = src; }
+    if (!svOn) ph.hidden = true;
+    else if (ph.dataset.src !== src) { ph.hidden = true; ph.dataset.src = src; ph.onload = () => { ph.hidden = false; }; ph.onerror = () => { ph.hidden = true; }; ph.src = src; }
   }
 }
 $('#rClear').onclick = () => {

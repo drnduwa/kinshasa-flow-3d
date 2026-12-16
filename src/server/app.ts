@@ -86,7 +86,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
   app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, demoTraffic,
-    sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads }, extras: !!extras?.on }));
+    sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads }, extras: !!extras?.on, streetView: !!extras?.streetViewOn }));
   /** Google's answer for a trip plus the main roads it sampled lately (free: already paid for). */
   const recentRoads = (t: number): GoogleStretch[] => { const sn = roads?.snapshot(); return sn && t - sn.at < 8 * 3_600_000 ? sn.stretches : []; };
 

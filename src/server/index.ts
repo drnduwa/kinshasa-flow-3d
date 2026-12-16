@@ -72,9 +72,10 @@ const google = process.env.GOOGLE_TRAFFIC_KEY ? googleTraffic({ key: process.env
   log: m => console.warn(m), shared: docs ? docCache(docs) : null }) : null;
 // Street View photos, places nearby, address search, weather and air use the same server key, each with a hard daily cap.
 const extrasKey = process.env.GOOGLE_SERVER_KEY || process.env.GOOGLE_TRAFFIC_KEY;
-const extras = extrasKey && process.env.GOOGLE_EXTRAS !== '0' ? googleExtras({ key: extrasKey, docs, log: m => console.warn(m) }) : null;
+const extras = extrasKey && process.env.GOOGLE_EXTRAS !== '0' ? googleExtras({ key: extrasKey, docs, log: m => console.warn(m),
+  streetView: process.env.GOOGLE_STREETVIEW === '1', airQuality: process.env.GOOGLE_AIR_QUALITY === '1' }) : null;
 const roads = google && roadsDaily > 0 ? googleRoads({ google, docs, log: m => console.warn(m) }) : null;
-if (extras) console.warn('Google extras on: Street View photos, places nearby, address search, weather and air (capped daily)');
+if (extras) console.warn(`Google extras on: places nearby, address search, weather${extras.streetViewOn ? ', Street View' : ''}${extras.airOn ? ', air quality' : ''} (capped daily)`);
 console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}${roads ? `, Google main roads (${roadsDaily} calls a day)` : ''}`);
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
   wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs });
