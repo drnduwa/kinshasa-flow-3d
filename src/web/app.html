@@ -136,7 +136,12 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .maplibregl-ctrl-attrib a{color:var(--soft)}
 .inc-pin{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;border:2px solid #fff;box-shadow:0 4px 12px #0008;cursor:pointer}
 .me-pin{width:20px;height:20px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 8px #38bdf833}
-.maplibregl-popup-content{background:var(--panel);color:var(--ink);border-radius:14px;padding:12px 14px;border:1px solid var(--line);font:14px Inter}
+/* Map pop-ups in the app's dark style. More specific than MapLibre's own sheet, which loads later and paints them white. */
+.maplibregl-popup .maplibregl-popup-content{background:#132538;color:#f1f5f9;border-radius:14px;padding:12px 14px;border:1px solid #2b4560;font:14px/1.35 Inter,system-ui,sans-serif;box-shadow:0 10px 30px #000a}
+.maplibregl-popup .maplibregl-popup-content b{display:block;color:#fff;font-size:15.5px;font-weight:800;line-height:1.25;margin-bottom:3px}
+.maplibregl-popup .maplibregl-popup-content .muted{color:#b6c3d1}
+.maplibregl-popup .maplibregl-popup-content .chip{background:#1c3550;color:#f1f5f9;border:1px solid #2b4560;font-weight:700}
+.maplibregl-popup .maplibregl-popup-content .chip[data-npgo]{background:#facc15;color:#0b1622;border-color:#facc15;font-weight:800}
 .maplibregl-popup-tip{display:none}
 
 /* ───── Report sheet ───── */
