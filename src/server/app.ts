@@ -218,9 +218,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   app.get<{ Querystring: { q?: string } }>('/api/streets', async (req, reply) => {
     const q = (req.query.q ?? '').trim();
     if (q.length < 3) return reply.code(400).send({ error: 'q: at least 3 letters' });
-    if (!geocoder) return reply.code(503).send({ error: 'street search not configured (GEOCODER_URL)' });
-    try { return { streets: await findStreets(q, geocoder, { places: searchPlaces, google: extras ? x => extras.geocode(x, now()) : undefined }) }; }
-    catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
+    if (!geocoder && !extras?.on) return reply.code(503).send({ error: 'street search not configured (GEOCODER_URL)' });
+    return findStreets(q, geocoder, { places: searchPlaces, google: extras ? x => extras.geocode(x, now()) : undefined, log: m => app.log.warn(m) });
   });
   app.post<{ Body: { name?: string; cls?: string; geometry?: GeoJSON.LineString | GeoJSON.MultiLineString } }>('/api/street-report', async (req, reply) => {
     const g = req.body?.geometry;

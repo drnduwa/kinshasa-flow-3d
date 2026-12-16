@@ -83,20 +83,63 @@ export function reportsUi(map: MLMap, api: string, opts: { where: () => { pos: L
 
   // ───────── Street search and report ─────────
   interface Street { name: string; commune: string | null; cls: string; geometry: GeoJSON.LineString | GeoJSON.MultiLineString; bbox: [number, number, number, number]; near?: string }
+  interface Spot { name: string; lat: number; lng: number; kind: 'place' | 'address' }
+  const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  /** The words that name the street, without "avenue", "boulevard", "de la"… */
+  const keyWords = (x: string) => fold(x).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !/^(avenue|ave|boulevard|route|rue|chaussee|place|rond|point|des|del|les|kinshasa)$/.test(w));
+  function item(name: string, meta: string, go: () => void) {
+    const b = document.createElement('button'); b.className = 'item';
+    b.innerHTML = `<span><strong></strong><span class="meta"></span></span>`;
+    b.querySelector('strong')!.textContent = name; b.querySelector('.meta')!.textContent = meta;
+    b.onclick = go;
+    const li = document.createElement('li'); li.append(b); return li;
+  }
   async function searchStreets() {
     const q = ($('#stQ') as HTMLInputElement).value.trim(); if (q.length < 3) return;
     $('#stList').replaceChildren(); $('#stReport').hidden = true;
+    $('#stList').textContent = t('streets.busy');
     const res = await fetch(`${api}/streets?q=${encodeURIComponent(q)}`).catch(() => null);
-    if (!res || res.status === 503) { $('#stList').textContent = t('streets.off'); return; }
-    const streets = res.ok ? (await res.json()).streets as Street[] : [];
-    if (!streets.length) { $('#stList').textContent = t('streets.none'); return; }
-    $('#stList').replaceChildren(...streets.map(s => {
-      const b = document.createElement('button'); b.className = 'item';
-      b.innerHTML = `<span><strong></strong><span class="meta"></span></span>`;
-      b.querySelector('strong')!.textContent = s.name; b.querySelector('.meta')!.textContent = [s.near ? t('streets.near', { place: s.near }) : '', s.commune ?? 'Kinshasa'].filter(Boolean).join(' · ');
-      b.onclick = () => void showStreet(s);
-      const li = document.createElement('li'); li.append(b); return li;
-    }));
+    if (res?.status === 503) { $('#stList').textContent = t('streets.off'); return; }
+    const found = res?.ok ? await res.json() as { streets?: Street[]; spots?: Spot[] } : {};
+    const streets = found.streets ?? [], spots = found.spots ?? [];
+    if (!streets.length && !spots.length) { $('#stList').textContent = t('streets.none'); return; }
+    $('#stList').replaceChildren(
+      ...streets.map(s => item(s.name, s.commune ?? 'Kinshasa', () => void showStreet(s))),
+      ...spots.map(p => item(p.name, p.kind === 'place' ? t('streets.place') : t('streets.addr'), () => void streetAt(p, q))));
+  }
+  /**
+   * The street at a place or address, from the map's own street data (OpenStreetMap, in the tiles already shown):
+   * the named street that matches the search near the spot, or the nearest named street, whole within 2 km.
+   */
+  async function streetAt(p: Spot, q: string) {
+    $('#stReport').hidden = true;
+    map.jumpTo({ center: [p.lng, p.lat], zoom: 16, pitch: 0, bearing: 0 });
+    await new Promise<void>(r => { const done = () => { clearTimeout(tm); r(); }; const tm = setTimeout(done, 7000); map.once('idle', done); });
+    const feats = map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' })
+      .filter(f => f.properties?.name && (f.geometry.type === 'LineString' || f.geometry.type === 'MultiLineString'));
+    const linesOf = (f: GeoJSON.Feature) => (f.geometry.type === 'LineString' ? [(f.geometry as GeoJSON.LineString).coordinates] : (f.geometry as GeoJSON.MultiLineString).coordinates) as [number, number][][];
+    const kx = Math.cos(p.lat * Math.PI / 180) * 111_320, ky = 110_540;
+    const dist = (f: GeoJSON.Feature, at: [number, number]) => {
+      let best = Infinity;
+      for (const l of linesOf(f)) for (let i = 1; i < l.length; i++) {
+        const ax = (l[i - 1][0] - at[0]) * kx, ay = (l[i - 1][1] - at[1]) * ky, bx = (l[i][0] - at[0]) * kx, by = (l[i][1] - at[1]) * ky;
+        const dx = bx - ax, dy = by - ay, tt = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / ((dx * dx + dy * dy) || 1)));
+        best = Math.min(best, Math.hypot(ax + tt * dx, ay + tt * dy));
+      }
+      return best;
+    };
+    const want = keyWords(q).concat(p.kind === 'address' ? keyWords(p.name) : []);
+    const matches = (n: string) => want.length > 0 && want.every(w => keyWords(n).includes(w));
+    const at: [number, number] = [p.lng, p.lat];
+    const ranked = feats.map(f => ({ f, d: dist(f, at), m: matches(String(f.properties!.name)) })).sort((a, b) => a.d - b.d);
+    const pick = ranked.find(x => x.m && x.d < 600) ?? ranked.find(x => x.d < 150);
+    if (!pick) { $('#stList').textContent = t('streets.nomap'); return; }
+    const name = String(pick.f.properties!.name);
+    const parts = ranked.filter(x => x.f.properties!.name === name && x.d < 2000).flatMap(x => linesOf(x.f));
+    const pts = parts.flat();
+    const bbox: [number, number, number, number] = [Math.min(...pts.map(c => c[0])), Math.min(...pts.map(c => c[1])), Math.max(...pts.map(c => c[0])), Math.max(...pts.map(c => c[1]))];
+    await showStreet({ name, commune: null, cls: String(pick.f.properties!.class ?? ''), geometry: { type: 'MultiLineString', coordinates: parts }, bbox,
+      near: fold(p.name).includes(fold(name)) ? undefined : p.name });
   }
   async function showStreet(s: Street) {
     (map.getSource('kf-street') as GeoJSONSource | undefined)?.setData({ type: 'Feature', properties: {}, geometry: s.geometry });
@@ -104,7 +147,7 @@ export function reportsUi(map: MLMap, api: string, opts: { where: () => { pos: L
     const res = await fetch(`${api}/street-report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: s.name, cls: s.cls, geometry: s.geometry }) }).catch(() => null);
     if (!res?.ok) return;
     const r = (await res.json()).report as { level: string | null; source: string; speedKmh: number | null; freeflowKmh: number | null; delayMinPerKm: number | null; trips: number; incidents: IncidentDto[]; forecast: { ahead: number; level: string }[] };
-    $('#stName').textContent = `${s.name}${s.commune ? ` · ${s.commune}` : ''}`;
+    $('#stName').textContent = `${s.name}${s.commune ? ` · ${s.commune}` : ''}${s.near ? ` · ${t('streets.near', { place: s.near })}` : ''}`;
     const lvl = $('#stLevel'); lvl.textContent = r.level ? t(r.level as never) : '—';
     lvl.style.background = r.level ? ({ fluide: '#22c55e', modere: '#f59e0b', bouchon: '#ef4444', bloque: '#b91c1c' } as Record<string, string>)[r.level] : '#475569';
     const lines = [t(`rep.${r.source}` as never)];

@@ -10,11 +10,7 @@ import { forecastRatio, levelOfRatio, ratioOfLevel } from '../shared/forecast.ts
 export interface Street { name: string; commune: string | null; cls: string; geometry: GeoJSON.LineString | GeoJSON.MultiLineString; bbox: [number, number, number, number]
   /** The place or address the street was found from, when the search went through a place. */
   near?: string }
-export interface Geocoder {
-  search(q: string): Promise<Street[]>
-  /** The street at a point (reverse lookup), so a place or an address found elsewhere still gets its street. */
-  near?(lat: number, lng: number): Promise<Street | null>
-}
+export interface Geocoder { search(q: string): Promise<Street[]> }
 
 /** How people write street names in Kinshasa ("Av kananga", "Bd du 30 juin") in the form OpenStreetMap uses. */
 export function expandStreetWords(q: string): string {
@@ -34,56 +30,52 @@ function toStreet(r: Row): Street | null {
 }
 
 export function nominatim(baseUrl: string, userAgent = 'KinshasaFlow3D-test/0.1'): Geocoder {
-  const cache = new Map<string, { at: number; v: unknown }>();
-  let last = 0;
+  const cache = new Map<string, { at: number; v: Street[] }>();
+  let last = 0, offUntil = 0;
   const base = baseUrl.replace(/\/$/, '');
-  /** One request a second at most, answers kept a day, as Nominatim's policy asks. */
-  async function get<T>(key: string, url: string, read: (j: unknown) => T): Promise<T> {
-    const hit = cache.get(key); if (hit && Date.now() - hit.at < 86_400_000) return hit.v as T;
-    const wait = last + 1100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    last = Date.now();
-    const res = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`geocoder ${res.status}`);
-    const v = read(await res.json()); cache.set(key, { at: Date.now(), v }); return v;
-  }
   return {
     async search(q) {
-      const s = expandStreetWords(q);
-      return get(`s:${s.toLowerCase()}`, `${base}/search?` + new URLSearchParams({
+      const s = expandStreetWords(q), key = s.toLowerCase(), hit = cache.get(key);
+      if (hit && Date.now() - hit.at < 86_400_000) return hit.v;
+      // The public server turns busy shared addresses away (HTTP 403, 429, 629): rest an hour rather than ask again.
+      if (Date.now() < offUntil) throw new Error('geocoder resting');
+      const wait = last + 1100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      last = Date.now();
+      const res = await fetch(`${base}/search?` + new URLSearchParams({
         q: `${s}, Kinshasa`, countrycodes: 'cd', viewbox: '15.0,-4.0,15.9,-4.75', bounded: '1', format: 'jsonv2',
         polygon_geojson: '1', addressdetails: '1', limit: '10', 'accept-language': 'fr',
-      }), j => (j as Row[]).map(toStreet).filter((x): x is Street => !!x));
-    },
-    async near(lat, lng) {
-      return get(`r:${lat.toFixed(4)},${lng.toFixed(4)}`, `${base}/reverse?` + new URLSearchParams({
-        lat: String(lat), lon: String(lng), zoom: '17', layer: 'address', format: 'jsonv2', polygon_geojson: '1', addressdetails: '1', 'accept-language': 'fr',
-      }), j => toStreet(j as Row));
+      }), { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(10_000) });
+      if (res.status === 403 || res.status === 429 || res.status === 629) offUntil = Date.now() + 3_600_000;
+      if (!res.ok) throw new Error(`geocoder ${res.status}`);
+      const v = (await res.json() as Row[]).map(toStreet).filter((x): x is Street => !!x);
+      cache.set(key, { at: Date.now(), v });
+      return v;
     },
   };
 }
 
+/** A place or address that matches the search; the app finds the street there from the map's own street data. */
+export interface Spot { name: string; lat: number; lng: number; kind: 'place' | 'address' }
+
 /**
- * Street search that finds what the map's search finds: OpenStreetMap streets by name first, then, when few
- * come back, the street at each matching landmark and Google address, so a place or street found on the map
- * always gives a street to report on.
+ * Street search that finds what the map's search finds: OpenStreetMap streets by name, and, when few come
+ * back (or the street geocoder is unavailable), the matching landmarks and Google addresses as spots.
  */
-export async function findStreets(q: string, geocoder: Geocoder, more: {
+export async function findStreets(q: string, geocoder: Geocoder | null, more: {
   places?: (q: string) => Array<{ name: string; lat: number; lng: number }>;
   google?: (q: string) => Promise<Array<{ name: string; lat: number; lng: number }> | null>;
-}): Promise<Street[]> {
-  const out = await geocoder.search(q);
-  if (out.length >= 2 || !geocoder.near) return out;
-  const spots = [...(more.places?.(q) ?? []).slice(0, 2)];
-  if (spots.length + out.length < 2) spots.push(...((await more.google?.(expandStreetWords(q)).catch(() => null)) ?? []).slice(0, 3));
-  const seen = new Set(out.map(s => `${s.name}|${s.bbox.join(',')}`));
-  for (const p of spots) {
-    const st = await geocoder.near(p.lat, p.lng).catch(() => null);
-    if (!st) continue;
-    const key = `${st.name}|${st.bbox.join(',')}`; if (seen.has(key)) continue; seen.add(key);
-    const place = p.name.split(',')[0].trim();
-    out.push(place && place.toLowerCase() !== st.name.toLowerCase() ? { ...st, near: place } : st);
+  log?: (m: string) => void;
+}): Promise<{ streets: Street[]; spots: Spot[] }> {
+  let streets: Street[] = [];
+  if (geocoder) try { streets = await geocoder.search(q); } catch (e) { more.log?.(`street search: ${(e as Error).message}`); }
+  if (streets.length >= 2) return { streets, spots: [] };
+  const spots: Spot[] = (more.places?.(q) ?? []).slice(0, 3).map(p => ({ name: p.name, lat: p.lat, lng: p.lng, kind: 'place' as const }));
+  const seen = new Set(spots.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`));
+  for (const g of ((await more.google?.(expandStreetWords(q)).catch(() => null)) ?? []).slice(0, 4)) {
+    const k = `${g.lat.toFixed(4)},${g.lng.toFixed(4)}`; if (seen.has(k)) continue; seen.add(k);
+    spots.push({ name: g.name.replace(/,\s*Kinshasa$/i, '').replace(/^Ave\b\.?/i, 'Avenue').replace(/^Av\.\s/i, 'Avenue ').replace(/^Bd\b\.?/i, 'Boulevard'), lat: g.lat, lng: g.lng, kind: 'address' });
   }
-  return out;
+  return { streets, spots };
 }
 
 const R = 6_371_000, rad = (d: number) => (d * Math.PI) / 180;
