@@ -243,6 +243,13 @@ function openMap() {
     applyForecast(); applyDemo(); void loadIncidents(); void loadTraffic();
   });
   map.on('moveend', () => { void loadIncidents(); void loadTraffic(); });
+  // While the map is moved by hand the chips step aside and an open route sheet slims to a bar.
+  let panTimer = 0;
+  map.on('dragstart', () => {
+    clearTimeout(panTimer); $('#s-map').classList.add('panning');
+    if (!$('#routeSheet').hidden && routes.length && sheetSize() !== 'peek') setSheet('peek');
+  });
+  map.on('dragend', () => { clearTimeout(panTimer); panTimer = window.setTimeout(() => $('#s-map').classList.remove('panning'), 1200); });
   map.on('click', 'alts', e => { const i = Number(e.features?.[0]?.properties?.i); if (Number.isFinite(i)) pickRoute(i); });
   if (location.search.includes('debug')) (window as unknown as { kfMap: MLMap }).kfMap = map;
   locate(false);
@@ -300,6 +307,9 @@ function renderModes() {
     + `<span class="sep"></span>` + fc.map(([n, k]) => `<button class="chip" data-fc="${n}" aria-pressed="${n === fcAhead}">${t(k)}</button>`).join('');
   for (const b of $('#modes').querySelectorAll<HTMLElement>('[data-mode]')) b.onclick = () => { travel = b.dataset.mode as typeof travel; renderModes(); if (lastDest) routeTo(lastDest.pos, lastDest.name); };
   for (const b of $('#modes').querySelectorAll<HTMLElement>('[data-fc]')) b.onclick = () => { fcAhead = Number(b.dataset.fc); renderModes(); applyForecast(); };
+  // With a route open the options fold into one small button in the route sheet.
+  $('#rOpts').textContent = `${travel === 'car' ? '🚗' : travel === 'moto' ? '🏍️' : '🚶'} ${t((fc.find(([n]) => n === fcAhead) ?? fc[0])[1])} ▾`;
+  $('#rOpts').setAttribute('aria-pressed', String($('#s-map').classList.contains('opts')));
 }
 function renderLegend() {
   $('#legend').style.bottom = '34px';
@@ -407,7 +417,8 @@ async function routeTo(dest: [number, number], name: string) {
   lastDest = { pos: dest, name };
   if (!map) openMap();
   const from = myPos && inKin(myPos) ? myPos : GOMBE;
-  $('#routeSheet').hidden = false; $('#rTitle').textContent = name; $('#rList').innerHTML = `<p class="muted">${t('loading')}</p>`;
+  $('#s-map').classList.add('routing'); setSheet('half');
+  $('#routeSheet').hidden = false; $('#rTitle').textContent = name; $('#rSum').textContent = ''; $('#rList').innerHTML = `<p class="muted">${t('loading')}</p>`;
   try {
     const r = await fetch(`/api/route?from=${from[1]},${from[0]}&to=${dest[1]},${dest[0]}&mode=${travel}`, { headers: await backend.auth() });
     if (r.status === 402) { $('#routeSheet').hidden = true; void wallet.empty(); return; }
@@ -419,8 +430,7 @@ async function routeTo(dest: [number, number], name: string) {
   const draw = () => {
     if (!map!.getSource('routes')) { map!.once('style.load', draw); return; }
     pickRoute(0);
-    const b = new maplibregl.LngLatBounds(); for (const c of routes[0].coords) b.extend(c);
-    map!.fitBounds(b, { padding: { top: 150, bottom: Math.round(innerHeight * 0.42), left: 40, right: 40 }, duration: 900 });
+    requestAnimationFrame(fitRoute);
   };
   draw();
 }
@@ -451,17 +461,50 @@ function pickRoute(i: number) {
       <div class="small muted">${delay ? t('delay', { n: delay }) : t('nodelay')}</div><div class="spans">${bar}</div></div></button>`;
   }).join('');
   $('#rList').insertAdjacentHTML('beforeend', sourcesLine(r));
+  const mins = Math.round(r.trafficDurationS / 60), late = Math.max(0, Math.round((r.trafficDurationS - r.durationS) / 60));
+  $('#rSum').textContent = `${mins} ${t('min')} · ${(r.distanceM / 1000).toFixed(1)} km · ${late ? t('delay', { n: late }) : t('nodelay')}`;
+  renderMore();
   for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
   $<HTMLAnchorElement>('#r3d').href = '/';
   if (lastDest) {
-    const from = myPos && inKin(myPos) ? myPos : GOMBE, mode = travel === 'foot' ? 'walking' : travel === 'moto' ? 'two-wheeler' : 'driving';
-    $<HTMLAnchorElement>('#rGmaps').href = `https://www.google.com/maps/dir/?api=1&origin=${from[1]},${from[0]}&destination=${lastDest.pos[1]},${lastDest.pos[0]}&travelmode=${mode}`;
     const ph = $<HTMLImageElement>('#rPhoto'), src = `/api/streetview.jpg?lat=${lastDest.pos[1].toFixed(5)}&lng=${lastDest.pos[0].toFixed(5)}`;
     if (!svOn) ph.hidden = true;
     else if (ph.dataset.src !== src) { ph.hidden = true; ph.dataset.src = src; ph.onload = () => { ph.hidden = false; }; ph.onerror = () => { ph.hidden = true; }; ph.src = src; }
   }
 }
+// ───────── The route sheet: a slim bar, the chosen route, or everything; drag or tap to change ─────────
+type SheetSize = 'peek' | 'half' | 'full';
+const sheetSize = () => ($('#routeSheet').dataset.state ?? 'half') as SheetSize;
+function setSheet(s: SheetSize) { $('#routeSheet').dataset.state = s; renderMore(); }
+function renderMore() {
+  const s = sheetSize(), others = routes.length - 1;
+  $('#rMore').hidden = s === 'peek' || !routes.length;
+  $('#rMore').textContent = s === 'full' ? t('r.less') : others > 0 ? t('r.more', { n: others }) : t('r.src');
+}
+/** The whole route in the space the search bar and the sheet leave free. */
+function fitRoute() {
+  if (!map || !routes[picked]) return;
+  const b = new maplibregl.LngLatBounds(); for (const c of routes[picked].coords) b.extend(c);
+  const sheet = $('#routeSheet').hidden ? 0 : $('#routeSheet').offsetHeight;
+  map.fitBounds(b, { padding: { top: 80, bottom: Math.min(innerHeight * 0.6, sheet + 24), left: 36, right: 36 }, duration: 800 });
+}
+$('#rMore').onclick = () => { setSheet(sheetSize() === 'full' ? 'half' : 'full'); if (sheetSize() === 'half') requestAnimationFrame(fitRoute); };
+$('#rOpts').onclick = e => { e.stopPropagation(); $('#s-map').classList.toggle('opts'); renderModes(); };
+{
+  let y0: number | null = null;
+  const down = (e: PointerEvent) => { if ((e.target as HTMLElement).closest('button')) return; y0 = e.clientY; };
+  const up = (e: PointerEvent) => {
+    if (y0 == null) return; const dy = e.clientY - y0; y0 = null;
+    const s = sheetSize(), order: SheetSize[] = ['peek', 'half', 'full'], i = order.indexOf(s);
+    if (Math.abs(dy) < 10) setSheet(s === 'half' ? 'full' : 'half');           // a tap: open more, or back to the chosen route
+    else setSheet(order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+    if (sheetSize() !== 'full') requestAnimationFrame(fitRoute);
+  };
+  for (const id of ['#rGrab', '#rHead']) { $(id).addEventListener('pointerdown', down); }
+  addEventListener('pointerup', up); addEventListener('pointercancel', () => { y0 = null; });
+}
 $('#rClear').onclick = () => {
+  $('#s-map').classList.remove('routing', 'opts'); renderModes();
   $('#routeSheet').hidden = true; routes = []; lastDest = null; $<HTMLInputElement>('#q').value = '';
   for (const s of ['routes', 'spans']) (map?.getSource(s) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
 };

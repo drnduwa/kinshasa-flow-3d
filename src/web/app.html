@@ -130,6 +130,26 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .rt .m{font:800 24px/1 Archivo,Inter}
 .rt .m small{font-size:12px;font-weight:600;color:var(--soft);margin-left:2px}
 .spans{display:flex;height:6px;border-radius:6px;overflow:hidden;margin-top:6px;background:#0d1b29}
+/* A route open: the map comes first. The chips fold away (one small button brings back the travel options),
+   and the route sheet has three sizes: a slim bar, the chosen route, or everything. */
+.modes{transition:opacity .2s}
+#s-map.routing #near,#s-map.routing:not(.opts) #modes{display:none}
+#s-map.routing .search{height:44px;border-radius:14px}
+#s-map.panning .modes,#s-map.panning .legend{opacity:0;pointer-events:none}
+#routeSheet{max-height:78%;padding-top:4px}
+#routeSheet .grab{margin:6px auto 8px;touch-action:none}
+#routeSheet .rhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;touch-action:none;cursor:grab}
+#routeSheet .rhead h2{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rSum{display:none;margin-top:2px}
+#rOpts{flex:none;min-height:30px;font-size:12px;padding:0 10px}
+.xbtn{flex:none;width:34px;height:34px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center;color:var(--soft)}
+#routeSheet[data-state=peek]{padding-bottom:10px}
+#routeSheet[data-state=peek] #rSum{display:block}
+#routeSheet[data-state=peek] .rhead{margin-bottom:0}
+#routeSheet[data-state=peek] :is(#rList,#rMore,#rPhoto,#r3d,#rOpts){display:none!important}
+#routeSheet[data-state=half] .rt:not([aria-pressed=true]),#routeSheet[data-state=half] .srcs,#routeSheet[data-state=half] #rPhoto{display:none!important}
+#routeSheet[data-state=half] .rt{padding:10px 12px;margin-bottom:4px}
+.rmore{display:block;width:100%;padding:4px 0 10px;color:var(--soft);font-size:12.5px;font-weight:600;text-align:center}
 .srcs{margin:8px 2px 2px;line-height:1.7}.srcs span{display:inline-flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}.srcs i{width:8px;height:8px;border-radius:50%;display:inline-block}
 .badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#14532d;color:#bbf7d0}
 .maplibregl-ctrl-attrib{font-size:10px;background:rgba(11,22,34,.7)!important;color:var(--soft)}
@@ -196,7 +216,6 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .wx .aq{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mute);flex:none}
 .wx .aq b{min-width:38px;padding:5px 8px;border-radius:10px;text-align:center;color:#0b1622;font-size:15px}
 .svph{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;margin:8px 0 10px;background:#0003}
-.btn.gm{background:var(--panel2);border:1px solid var(--line);margin-bottom:8px;gap:8px}
 .near .chip{white-space:nowrap}
 .np-pin{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:16px;background:#fff;box-shadow:0 2px 8px #0008;border:2px solid #0b1622;cursor:pointer}
 .maplibregl-popup-content .svph{width:220px;margin:6px 0}
@@ -279,11 +298,11 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
     <div class="legend" id="legend"></div>
     <button class="fab-r" id="locate" aria-label="locate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.4"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <button class="aifab" id="aiFab" style="bottom:140px" aria-label="K-Flow AI"><i>K</i></button>
-    <div class="sheet" id="routeSheet" hidden><div class="grab"></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><h2 style="font-size:17px" id="rTitle"></h2><button class="chip" id="rClear" data-t="clear"></button></div>
+    <div class="sheet" id="routeSheet" data-state="half" hidden><div class="grab" id="rGrab"></div>
+      <div class="rhead" id="rHead"><div style="min-width:0;flex:1"><h2 id="rTitle"></h2><div class="small muted" id="rSum"></div></div><button class="chip" id="rOpts"></button><button class="xbtn" id="rClear" aria-label="clear"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div id="rList"></div>
+      <button class="rmore" id="rMore" hidden></button>
       <img class="svph" id="rPhoto" alt="" hidden>
-      <a class="btn block gm" id="rGmaps" target="_blank" rel="noopener" style="text-decoration:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-t="gmaps"></span></a>
       <a class="btn pri block" id="r3d" style="text-decoration:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 11l18-8-8 18-2-8z"/></svg><span data-t="start3d"></span></a>
     </div>
   </section>
