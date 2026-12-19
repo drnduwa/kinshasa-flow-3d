@@ -8,6 +8,8 @@ import type { Lang } from './i18n.ts';
 export interface AiDeps {
   lang(): Lang; auth(): Promise<Record<string, string>>; pos(): [number, number] | null; mode(): string; signedIn(): boolean;
   onRoute(pos: [number, number], name: string): void; onBalance(n: number): void; needTokens(): void; needSignin(): void;
+  /** The traffic check behind an answer about a place, opened in Vérifier trafic. */
+  onCheck?(check: unknown): void;
 }
 const T: Record<Lang, Record<string, string>> = {
   fr: { title: 'K-Flow AI', sub: 'Ton copilote pour les routes de Kin', gem: 'Propulsé par Google Gemini · données de l’app en direct', loc: 'Assistant K-Flow · données de l’app en direct',
@@ -94,9 +96,12 @@ export function aiPanel(d: AiDeps) {
       if (r.status === 401) { wait.remove(); d.needSignin(); return; }
       if (!r.ok) throw new Error();
       if (typeof j.balance === 'number') d.onBalance(j.balance);
-      wait.innerHTML = `${esc(j.answer)}${j.route ? `<br><button class="go" data-go>🧭 ${t().route}</button>` : ''}
+      const lvCol: Record<string, string> = { fluide: '#22c55e', modere: '#f59e0b', bouchon: '#ef4444', bloque: '#b91c1c' };
+      const chk = j.check && d.onCheck ? `<br><span class="aichk"><i style="background:${lvCol[j.check.level] ?? '#94a3b8'}"></i>${esc(j.check.name)}</span> <button class="go" data-chk>${d.lang() === 'fr' ? '🔎 Détail et film de la rue' : '🔎 Tala mingi'}</button>` : '';
+      wait.innerHTML = `${esc(j.answer)}${chk}${j.route ? `<br><button class="go" data-go>🧭 ${t().route}</button>` : ''}
         <div class="meta">${j.engine === 'gemini' ? '✨ Gemini' : '⚡ K-Flow'}${j.cost ? ` · −${j.cost} 🪙` : ''}</div>`;
       if (j.route) wait.querySelector<HTMLElement>('[data-go]')!.onclick = () => { close(); d.onRoute([j.route.lng, j.route.lat], j.route.name); };
+      if (chk) wait.querySelector<HTMLElement>('[data-chk]')!.onclick = () => { close(); d.onCheck!(j.check); };
       say(j.answer);
     } catch { wait.textContent = t().err; }
     finally { el?.querySelector('.orb')?.classList.remove('think'); }

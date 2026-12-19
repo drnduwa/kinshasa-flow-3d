@@ -13,6 +13,8 @@ import { AuthError, pickBackend, type Backend, type ChatMessage, type MediaRef, 
 import { getLang, setLang, t, type Key, type Lang } from './i18n.ts';
 import { showWelcome, WORDMARK } from './welcome.ts';
 import { aiPanel } from './ai.ts';
+import { checkUi, type CheckResult } from './check.ts';
+import { mapCars } from './cars.ts';
 import { walletUi } from './wallet.ts';
 import { social } from './social.ts';
 
@@ -68,7 +70,12 @@ function setBalance(n: number | null) {
 function askSignin() { toast(t('wal.signin')); setTimeout(() => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); }, 1200); }
 const wallet = walletUi({ lang: getLang, auth: () => backend.auth(), onBalance: setBalance, toast, signedIn: () => !!user, needSignin: askSignin });
 const ai = aiPanel({ lang: getLang, auth: () => backend.auth(), pos: () => (myPos && inKin(myPos) ? myPos : null), mode: () => travel, signedIn: () => !!user,
-  onRoute: (pos, name) => { go('map'); void routeTo(pos, name); }, onBalance: setBalance, needTokens: () => void wallet.empty(), needSignin: askSignin });
+  onRoute: (pos, name) => { go('map'); void routeTo(pos, name); }, onBalance: setBalance, needTokens: () => void wallet.empty(), needSignin: askSignin,
+  onCheck: c => chk.open(undefined, c as CheckResult) });
+/** Vérifier trafic: one street or place, fluide to bloqué, from the home screen, the map search, hot spots, places and K-Flow. */
+const chk = checkUi({ lang: getLang, colors: LV_COL, onMap: pos => { go('map'); setTimeout(() => map?.flyTo({ center: pos, zoom: 15.5 }), 250); },
+  onRoute: (pos, name) => { go('map'); void routeTo(pos, name); } });
+$('#chkOpen').onclick = () => chk.open();
 const soc = social({ lang: getLang, auth: () => backend.auth(), toast, signedIn: () => !!user, goTo: (pos, name) => { go('map'); void routeTo(pos, name); } });
 $('#bell').onclick = () => soc.open();
 /** The server's id for a member: Firebase accounts and demo-server accounts are kept apart. */
@@ -175,6 +182,7 @@ function go(to: Tab) {
   for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== `s-${to}`;
   for (const b of document.querySelectorAll<HTMLElement>('#tabs [data-tab]')) { if (b.dataset.tab === to) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (to === 'map') openMap();
+  cars?.setOn(to === 'map');
   if (to === 'chat') openRoom(room);
   if (to === 'me') renderMe();
 }
@@ -214,7 +222,9 @@ function renderHome() {
     <div class="grow"><div class="t">${esc(h.name)}</div><div class="s">${t(`lvl.${h.level}` as Key)} · ${t('speedpct', { n: Math.round(h.ratio * 100) })}${h.reports ? ` · ${h.reports} ⚠️` : ''}</div>
     <div class="bar"><i style="width:${Math.round(100 - h.ratio * 100)}%;background:${LV_COL[h.level]}"></i></div></div>
     ${svOn ? `<button class="hotph" data-ph="${h.lat},${h.lng}" aria-label="${esc(t('photo'))}">📷</button>` : ''}
+    <button class="go" data-chkat="${h.lat},${h.lng}" data-name="${esc(h.name)}" aria-label="${esc(t('chk.title'))}">🔎</button>
     <button class="go" data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}">${t('go.there')} ›</button></div>`).join('');
+  for (const b of $('#hot').querySelectorAll<HTMLElement>('[data-chkat]')) b.onclick = () => { const [la, ln] = b.dataset.chkat!.split(',').map(Number); void chk.at(la, ln, b.dataset.name!); };
   for (const b of $('#hot').querySelectorAll<HTMLElement>('[data-ph]')) b.onclick = () => { const [la, ln] = b.dataset.ph!.split(',').map(Number); showPhoto(la, ln); };
   $('#quick').innerHTML = stats.hotspots.slice().sort((a, b) => a.name.localeCompare(b.name)).map(h =>
     `<button data-go="${h.lng},${h.lat}" data-name="${esc(h.name)}"><span class="dot" style="background:${LV_COL[h.level]}"></span>${esc(h.name.replace(/\s*\(.*\)/, ''))}</button>`).join('');
@@ -245,6 +255,7 @@ function applyDemo() {
 }
 
 // ───────── Map ─────────
+let cars: ReturnType<typeof mapCars> | null = null;
 let map: MLMap | null = null, fcAhead = 0, travel: 'car' | 'moto' | 'foot' = 'car';
 const incMarkers = new Map<string, maplibregl.Marker>();
 let meMarker: maplibregl.Marker | null = null;
@@ -278,7 +289,9 @@ function openMap() {
     m.addLayer({ id: 'route', type: 'line', source: 'spans', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': ['match', ['get', 'level'], 'fluide', LV_COL.fluide, 'modere', LV_COL.modere, 'bouchon', LV_COL.bouchon, 'bloque', LV_COL.bloque, '#38bdf8'], 'line-width': w(2.2) } });
     applyForecast(); applyDemo(); void loadIncidents(); void loadTraffic();
+    cars?.addLayers();
   });
+  cars = mapCars(map, { layers: () => ['traffic-live', 'traffic-google', 'kf-streets'] });
   map.on('moveend', () => { void loadIncidents(); void loadTraffic(); });
   // While the map is moved by hand the chips step aside and an open route sheet slims to a bar.
   let panTimer = 0;
@@ -301,7 +314,7 @@ function bbox() { const b = map!.getBounds(); return [b.getWest(), b.getSouth(),
 async function loadTraffic() {
   if (!map?.getSource('traffic') || map.getZoom() < 11.5) return;
   const b = map.getBounds(); if (b.getEast() - b.getWest() > 0.9) return;
-  try { (map.getSource('traffic') as GeoJSONSource).setData(await fetch(`/api/traffic?bbox=${bbox()}`).then(r => r.json())); } catch { /* keep */ }
+  try { (map.getSource('traffic') as GeoJSONSource).setData(await fetch(`/api/traffic?bbox=${bbox()}`).then(r => r.json())); cars?.refresh(); } catch { /* keep */ }
 }
 async function loadIncidents() {
   if (!map) return;
@@ -380,9 +393,11 @@ async function suggest(q: string, streets: boolean) {
   } catch { /* none */ }
   if (q !== $<HTMLInputElement>('#q').value.trim() && !streets) return;
   const box = $('#sugg');
-  box.innerHTML = items.slice(0, 10).map((it, i) => `<button data-i="${i}"><span class="ico" style="width:32px;height:32px;background:var(--panel2);font-size:15px">${it.sub.slice(0, 2)}</span><span><div style="font-weight:600">${esc(it.name)}</div><div class="small muted">${esc(it.sub.slice(2).trim())}</div></span></button>`).join('');
-  box.hidden = !items.length;
-  for (const b of box.querySelectorAll<HTMLElement>('button')) b.onclick = () => { const it = items[Number(b.dataset.i)]; box.hidden = true; $<HTMLInputElement>('#q').value = it.name; $<HTMLInputElement>('#q').blur(); routeTo(it.pos, it.name); };
+  const chkRow = q.length >= 3 ? `<button data-chkq><span class="ico" style="width:32px;height:32px;background:var(--yel);font-size:15px">🔎</span><span><div style="font-weight:700">${esc(t('chk.row', { q }))}</div><div class="small muted">${esc(t('chk.sub'))}</div></span></button>` : '';
+  box.innerHTML = chkRow + items.slice(0, 10).map((it, i) => `<button data-i="${i}"><span class="ico" style="width:32px;height:32px;background:var(--panel2);font-size:15px">${it.sub.slice(0, 2)}</span><span><div style="font-weight:600">${esc(it.name)}</div><div class="small muted">${esc(it.sub.slice(2).trim())}</div></span></button>`).join('');
+  box.hidden = !items.length && !chkRow;
+  const cr = box.querySelector<HTMLElement>('[data-chkq]'); if (cr) cr.onclick = () => { box.hidden = true; $<HTMLInputElement>('#q').blur(); chk.open(q); };
+  for (const b of box.querySelectorAll<HTMLElement>('button[data-i]')) b.onclick = () => { const it = items[Number(b.dataset.i)]; box.hidden = true; $<HTMLInputElement>('#q').value = it.name; $<HTMLInputElement>('#q').blur(); routeTo(it.pos, it.name); };
 }
 
 // ───────── Google extras: street photos, places nearby, weather and air ─────────
@@ -430,8 +445,11 @@ async function showNear(kind: string | null) {
   for (const p of j.places) {
     const el = document.createElement('div'); el.className = 'np-pin'; el.textContent = NEAR_ICO[kind];
     const pop = new maplibregl.Popup({ offset: 18, closeButton: false, maxWidth: '250px' }).setHTML(`${svImg(p.lat, p.lng)}<b>${esc(p.name)}</b>${p.address ? `<div class="small muted">${esc(p.address)}</div>` : ''}
-      <button class="chip" style="margin-top:8px" data-npgo="${p.id}">${t('go.there')} ›</button>`);
-    pop.on('open', () => { const g = document.querySelector<HTMLElement>(`[data-npgo="${p.id}"]`); if (g) g.onclick = () => { pop.remove(); void routeTo([p.lng, p.lat], p.name); }; });
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="chip" data-npchk="${p.id}">🔎 ${t('chk.title')}</button><button class="chip" data-npgo="${p.id}">${t('go.there')} ›</button></div>`);
+    pop.on('open', () => {
+      const g = document.querySelector<HTMLElement>(`[data-npgo="${p.id}"]`); if (g) g.onclick = () => { pop.remove(); void routeTo([p.lng, p.lat], p.name); };
+      const c = document.querySelector<HTMLElement>(`[data-npchk="${p.id}"]`); if (c) c.onclick = () => { pop.remove(); void chk.at(p.lat, p.lng, p.name); };
+    });
     nearMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(pop).addTo(map)); b.extend([p.lng, p.lat]);
   }
   if (!lastDest) map.fitBounds(b, { padding: { top: 190, bottom: 120, left: 40, right: 40 }, maxZoom: 15, duration: 700 });

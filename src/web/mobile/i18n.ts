@@ -3,6 +3,7 @@ export type Lang = 'ln' | 'fr';
 
 const FR = {
   tagline: 'Le trafic de Kinshasa, en direct, par ses habitants',
+  'chk.title': 'Vérifier le trafic', 'chk.sub': 'Fluide, modéré ou bloqué ? Tapez une avenue ou un lieu', 'chk.row': 'Vérifier le trafic : {q}', 'chk.more': '🔎 Détail',
   'auth.way.phone': '📱 Téléphone', 'auth.way.email': '✉️ E-mail', 'auth.phone': 'Votre numéro de téléphone',
   'auth.go.sms': 'Recevoir le code par SMS', 'auth.go.code': 'Confirmer le code', 'auth.code.sent': 'Code envoyé par SMS au {n}. Écrivez-le ici :',
   'auth.code.again': 'Changer de numéro ou renvoyer le code', 'auth.err.phone': 'Ce numéro ne semble pas valide. Exemple : 81 234 5678.',
@@ -46,6 +47,7 @@ type Key = keyof typeof FR;
 
 const LN: Record<Key, string> = {
   tagline: 'Trafic ya Kinshasa, na mbala moko, na bato ya Kinshasa',
+  'chk.title': 'Tala trafic', 'chk.sub': 'Polele, malembe to ekangami ? Koma avenue to esika', 'chk.row': 'Tala trafic : {q}', 'chk.more': '🔎 Tala mingi',
   'auth.way.phone': '📱 Telefone', 'auth.way.email': '✉️ E-mail', 'auth.phone': 'Nimero ya telefone na yo',
   'auth.go.sms': 'Zwa code na SMS', 'auth.go.code': 'Ndima code', 'auth.code.sent': 'Totindeli code na SMS na {n}. Koma yango awa :',
   'auth.code.again': 'Bongola nimero to tinda code lisusu', 'auth.err.phone': 'Nimero oyo ezali malamu te. Ndakisa : 81 234 5678.',

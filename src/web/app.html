@@ -140,6 +140,32 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
 .rt .m{font:800 24px/1 Archivo,Inter}
 .rt .m small{font-size:12px;font-weight:600;color:var(--soft);margin-left:2px}
 .spans{display:flex;height:6px;border-radius:6px;overflow:hidden;margin-top:6px;background:#0d1b29}
+/* Vérifier trafic */
+#chk{position:absolute;inset:0;z-index:36;background:#000a;display:flex;align-items:flex-end;animation:fade .15s}
+#chk .sheet{position:relative;max-height:92%;width:100%;padding-bottom:calc(var(--sab) + 18px)}
+#chk .chd{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}#chk .chd h2{font-size:19px}
+#chk .cq{display:flex;gap:8px}#chk .cq input{flex:1;min-width:0;height:48px;border-radius:14px;border:1px solid var(--line);background:#0e1c2b;padding:0 14px;outline:none}
+#chk .cq input:focus{border-color:var(--yel)}#chk .cq .btn{flex:none;padding:0 16px}
+#chk .caxes{display:flex;flex-wrap:wrap;gap:6px}#chk .caxes .chip{min-height:34px;font-size:12.5px}
+#chk .cres{margin-top:12px}#chk .cname{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}#chk .cname b{font-size:18px}
+#chk .cpills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+#chk .lv{display:inline-flex;align-items:center;min-height:28px;padding:0 12px;border-radius:999px;color:#0b1622;font-weight:800;font-size:13px}
+#chk .pill.src.s-live{background:#0f3d2a;color:#86efac}#chk .pill.src.s-google{background:#1e2f44;color:#bfdbfe}#chk .pill.src.s-estimate{background:#3b2f12;color:#fde68a}
+#chk .film{position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--line)}#chk .film canvas{display:block;width:100%;height:auto}
+#chk .film .fl{position:absolute;left:10px;top:8px;font-size:11.5px;font-weight:700;color:#cbd5e1;background:#0b1622b0;padding:3px 8px;border-radius:999px}
+#chk .thermo{margin:12px 2px 0}#chk .th{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--soft);margin-bottom:6px}
+#chk .tb{position:relative;height:10px;border-radius:10px;background:linear-gradient(90deg,#22c55e,#facc15 45%,#f97316 70%,#dc2626)}
+#chk .tb i{position:absolute;top:-4px;width:6px;height:18px;margin-left:-3px;border-radius:3px;background:#f8fafc;box-shadow:0 0 0 2px #0b1622;transition:left .8s ease}
+#chk .says{display:flex;gap:10px;margin-top:12px;padding:12px;border-radius:14px;background:#0e2238;border:1px solid var(--line)}
+#chk .says .kf{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--yel);color:#0b1622;font-weight:900}
+#chk .says b{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:#7dd3fc}#chk .says p{margin:3px 0 0;line-height:1.4}
+#chk .cfc{display:flex;flex-wrap:wrap;gap:6px}#chk .cfc span{padding:5px 10px;border-radius:999px;color:#0b1622;font-weight:700;font-size:12px}
+#chk .cact{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}#chk .cact .btn{min-height:44px;font-size:14px}
+.aichk{display:inline-flex;align-items:center;gap:6px;font-weight:700;margin-top:6px}.aichk i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chkbtn{display:flex;align-items:center;gap:12px;width:100%;padding:14px;margin:12px 0 0;border-radius:18px;border:1px solid #2b4560;background:linear-gradient(135deg,#123a5c,#132538);text-align:left}
+.chkbtn .ci{flex:none;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:var(--yel);font-size:20px}
+.chkbtn b{display:block;font-size:16px}.chkbtn span.s{display:block;font-size:12.5px;color:var(--soft)}
+.chkrow{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;text-align:left;border-bottom:1px solid var(--line)}
 /* A route open: the map comes first. The chips fold away (one small button brings back the travel options),
    and the route sheet has three sizes: a slim bar, the chosen route, or everything. */
 .modes{transition:opacity .2s}
@@ -280,6 +306,7 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
       <div><h3><span data-t="idx.title"></span> · <span data-t="idx.est"></span></h3><div class="say" id="gSay"></div>
         <div class="fc" id="gLvl"></div></div>
     </div>
+    <button class="chkbtn" id="chkOpen"><span class="ci">🔎</span><span class="grow"><b data-t="chk.title"></b><span class="s" data-t="chk.sub"></span></span><span style="font-size:20px;color:var(--yel)">›</span></button>
     <div class="card wx" id="wx" hidden></div>
     <button class="aicard" id="aiCard"><span class="orb2"><i>K</i></span><span class="grow"><b data-t="ai.title"></b><span data-t="ai.sub"></span></span><span style="font-size:20px">🎙️</span></button>
     <div class="stats" style="margin-top:12px">

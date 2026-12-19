@@ -21,7 +21,9 @@ export const NEARBY_KINDS = {
 } as const;
 export type NearbyKind = keyof typeof NEARBY_KINDS;
 export interface NearPlace { id: string; name: string; lat: number; lng: number; address: string | null; type: string | null }
-export interface GeoHit { name: string; lat: number; lng: number }
+export interface GeoHit { name: string; lat: number; lng: number
+  /** For a street: Google's box around it (south-west and north-east corners, [lat, lng]). */
+  route?: boolean; box?: [[number, number], [number, number]] }
 export interface Weather { at: number; tempC: number | null; feelsC: number | null; text: string | null; type: string | null; icon: string | null; raining: boolean; heavy: boolean; rainChance: number | null; humidity: number | null; isDay: boolean | null }
 export interface Air { at: number; aqi: number | null; category: string | null; pollutant: string | null; color: string | null }
 export interface StreetPhoto { mime: string; data: Buffer; date: string | null }
@@ -111,12 +113,16 @@ export function googleExtras({ key, fetch: f = fetch, docs = null, log = () => {
     async geocode(q: string, t: number): Promise<GeoHit[] | null> {
       const s = q.trim().replace(/\s+/g, ' ').slice(0, 120);
       if (!key || s.length < 3) return null;
-      return cached<GeoHit[]>(`geo:${s.toLowerCase()}`, 30 * 86_400_000, t, async () => {
+      return cached<GeoHit[]>(`geo2:${s.toLowerCase()}`, 30 * 86_400_000, t, async () => {
         if (!take('geocode', t)) return null;
         const j = await json(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(s + ', Kinshasa')}&components=country:CD&bounds=-4.75,15.05|-4.0,15.75&language=fr&key=${key}`);
         if (j.status !== 'OK' && j.status !== 'ZERO_RESULTS') throw new Error(String(j.status));
-        return (j.results ?? []).map((r: any) => ({ name: String(r.formatted_address ?? '').replace(/, (République démocratique du Congo|RD Congo|DR Congo|Democratic Republic of the Congo)$/i, ''),
-          lat: r.geometry?.location?.lat, lng: r.geometry?.location?.lng }))
+        return (j.results ?? []).map((r: any) => {
+          const v = r.geometry?.viewport, route = Array.isArray(r.types) && r.types.includes('route');
+          return { name: String(r.formatted_address ?? '').replace(/, (République démocratique du Congo|RD Congo|DR Congo|Democratic Republic of the Congo)$/i, ''),
+            lat: r.geometry?.location?.lat, lng: r.geometry?.location?.lng,
+            ...(route && v?.southwest && v?.northeast ? { route, box: [[v.southwest.lat, v.southwest.lng], [v.northeast.lat, v.northeast.lng]] } : {}) };
+        })
           .filter((h: GeoHit) => Number.isFinite(h.lat) && inKin(h.lat, h.lng) && !/^Kinshasa,?/i.test(h.name)).slice(0, 5);
       });
     },

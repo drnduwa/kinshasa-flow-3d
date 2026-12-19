@@ -12,6 +12,24 @@ export interface AssistantContext {
   route?: { to: string; minutes: number; delayMin: number; km: number; jams: number } | null; flash?: boolean;
   /** A place the question names when no route time could be worked out. */
   to?: string;
+  /** "Comment est le trafic à … ?": that place's state now, measured or estimated (see check.ts). */
+  place?: { name: string; area: string; level: Level; source: 'live' | 'google' | 'usual' | 'estimate'; ageMin: number | null; confidence: number;
+    speedKmh: number | null; delayMinPerKm: number | null; trips: number; reports: Array<{ kind: string; minutesAgo: number }>; forecast: Array<{ ahead: number; level: Level }> } | null;
+}
+
+/** The question asks how the traffic is somewhere (not how to get there). */
+export function asksState(q: string) {
+  const f = fold(q);
+  return /(trafic|traffic|bouchon|embouteill|circul|roule|bloqu|fluide|situation|etat|comment (est|ca|c ?est)|ca passe|ekangami|nzela ezali|ezali boni|ezali ndenge|ndenge nini)/.test(f)
+    && !/(aller|kokende|itineraire|chemin|comment aller|nzela ya kokende|meilleure route|plus rapide)/.test(f);
+}
+/** The place a question names, as words to look up: a street phrase, or what follows "à", "sur", "na"… */
+export function placeWords(q: string): string | null {
+  const s = q.replace(/[?!.]+$/g, ' ').trim();
+  const road = s.match(/\b((?:avenue|av\.?|ave|boulevard|bd|route|rue|rond[- ]point|pont|place|carrefour|chauss[ée]e|echangeur|échangeur)\s+[^,?!.;]{2,60})/i);
+  if (road) return road[1].replace(/\s+(maintenant|sikoyo|now|ce matin|ce soir|aujourd'hui|lelo)\b.*$/i, '').trim();
+  const tail = s.match(/(?:^|\s)(?:à|au|aux|sur|vers|du côté de|na|ya)\s+([^,?!.;]{3,60})$/i);
+  return tail ? tail[1].replace(/\s+(maintenant|sikoyo|now|lelo)\b.*$/i, '').trim() : null;
 }
 export interface Dest { name: string; lat: number; lng: number }
 
@@ -38,6 +56,24 @@ export function nearestPlace(lat: number, lng: number) {
   return best;
 }
 
+const SRC: Record<'ln' | 'fr', Record<string, string>> = {
+  fr: { live: 'mesuré à l’instant par les trajets des membres', google: 'lu sur Google', usual: 'habituel à cette heure d’après les trajets des membres', estimate: 'estimation selon les heures de pointe, pas encore de mesure ici' },
+  ln: { live: 'emekami sikoyo na mobembo ya bato', google: 'etangami na Google', usual: 'ndenge ezalaka na ngonga oyo', estimate: 'likanisi na ngonga ya bouchon, mesure naino te awa' },
+};
+const KIND: Record<string, string> = { accident: 'accident', flood: 'inondation', works: 'travaux', police: 'contrôle de police', pothole: 'nid-de-poule', jam: 'bouchon signalé', other: 'signalement' };
+/** One precise line on a place: level, speed, delay per km, where it comes from, reports, and what comes next. */
+export function placeLine(p: NonNullable<AssistantContext['place']>, lang: 'ln' | 'fr') {
+  const L = LV[lang], fr = lang === 'fr', when = p.ageMin == null ? '' : p.ageMin <= 1 ? (fr ? ' (à l’instant)' : ' (sikoyo)') : (fr ? ` (il y a ${p.ageMin} min)` : ` (min ${p.ageMin} eleki)`);
+  const speed = p.speedKmh != null ? (fr ? `, environ ${p.speedKmh} km/h` : `, pene na ${p.speedKmh} km/h`) : '';
+  const delay = p.delayMinPerKm ? (fr ? ` et +${String(p.delayMinPerKm).replace('.', ',')} min par km` : ` mpe +${String(p.delayMinPerKm).replace('.', ',')} min na km`) : '';
+  const reps = p.reports.length ? (fr ? ` Signalé tout près : ${p.reports.map(r => `${KIND[r.kind] ?? r.kind} (il y a ${r.minutesAgo} min)`).join(', ')}.` : ` Bilakiseli pene : ${p.reports.map(r => `${KIND[r.kind] ?? r.kind} (min ${r.minutesAgo})`).join(', ')}.`) : '';
+  const f60 = p.forecast.find(x => x.ahead === 60);
+  const next = f60 ? (fr ? ` Dans 1 h : plutôt ${L[f60.level]}.` : ` Na ngonga 1 : ekozala ${L[f60.level]}.`) : '';
+  return fr
+    ? `${p.name} (${p.area}) : ${L[p.level]}${speed}${delay}, ${SRC.fr[p.source]}${when}, fiabilité ${p.confidence} %.${reps}${next}`
+    : `${p.name} (${p.area}) : ${L[p.level]}${speed}${delay}, ${SRC.ln[p.source]}${when}, ndenge ya kondima ${p.confidence} %.${reps}${next}`;
+}
+
 const LV: Record<'ln' | 'fr', Record<Level, string>> = {
   fr: { fluide: 'fluide', modere: 'ralenti', bouchon: 'embouteillé', bloque: 'bloqué' },
   ln: { fluide: 'polele', modere: 'malembe', bouchon: 'bouchon', bloque: 'ekangami makasi' },
@@ -50,6 +86,10 @@ export function localAnswer(q: string, c: AssistantContext): string {
   if (c.flash) return fr
     ? `Flash K-Flow de ${c.time}. Indice de congestion à Kinshasa : ${c.congestion} sur 100. Points chauds : ${jams}. ${c.reports.length ? `${c.reports.length} signalement(s) ouverts.` : 'Aucun signalement ouvert.'} Keba na nzela, ndeko !`
     : `Flash K-Flow ya ngonga ${c.time}. Bouchon na Kinshasa : ${c.congestion} na 100. Bisika ya makasi : ${jams}. ${c.reports.length ? `Bilakiseli ${c.reports.length} sikoyo.` : 'Elakiseli moko te sikoyo.'} Keba na nzela, ndeko !`;
+  if (c.place) {
+    const p = c.place, bad = p.level === 'bouchon' || p.level === 'bloque';
+    return placeLine(p, c.lang) + (bad ? (fr ? ' Si tu peux, passe ailleurs ou attends un peu : demande-moi « aller à … » et je te trouve la voie la plus rapide.' : ' Soki okoki, leka nzela mosusu to zela moke : senga ngai « kokende … » nakoluka nzela ya mbangu.') : (fr ? ' Ça passe, bonne route !' : ' Nzela ezali polele, mobembo malamu !'));
+  }
   if (c.route) {
     const r = c.route;
     return fr
@@ -74,6 +114,7 @@ Réponds ${c.lang === 'ln' ? 'en lingala de Kinshasa (avec quelques mots frança
 Texte simple, sans Markdown ni astérisques. Réponse courte : 2 à 4 phrases, 70 mots au plus, ton chaleureux et direct, pour quelqu'un qui conduit.
 Utilise SEULEMENT les données ci-dessous. N'invente ni accident, ni durée, ni rue. Les niveaux et l'indice sont des estimations : dis-le si on te demande.
 S'il y a un itinéraire, donne le temps, le retard dû aux bouchons, et dis que l'itinéraire s'ouvre sur la carte.
+S'il y a "place" (la question demande l'état du trafic à un endroit), commence par cet endroit et sois précis : son niveau (fluide, ralenti, embouteillé ou bloqué), la vitesse en km/h, le retard en minutes par km, d'où vient l'information (mesuré par les membres, Google, habituel, ou estimation) et depuis combien de minutes, la fiabilité en %, les signalements tout près, et la tendance dans 1 h. Puis un conseil court. Ne remplace pas ces chiffres par l'indice de la ville.
 ${c.flash ? 'Écris un flash radio de 20 secondes sur le trafic de la ville maintenant, qui finit par « Keba na nzela, ndeko ! ».' : ''}
 Si la question ne concerne pas la route, les transports ou Kinshasa, réponds poliment que tu aides pour le trafic à Kinshasa.`;
   const user = `Données de l'app (JSON) :\n${JSON.stringify(c)}\n\nQuestion : ${q.slice(0, 500)}`;

@@ -10,7 +10,8 @@ import { DemoTraffic, serveRoute, streetStates, toGeoJSON, type Mode } from './t
 import { TripBuffer } from './trips.ts';
 import { heightAt, type HeightGrid } from './heights.ts';
 import { INCIDENT_KINDS, Incidents, type IncidentKind } from './incidents.ts';
-import { findStreets, streetReport, type Geocoder } from './streets.ts';
+import { expandStreetWords, findStreets, streetReport, type Geocoder } from './streets.ts';
+import { checkPlace, type CheckResult } from './check.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
@@ -18,12 +19,12 @@ import { identity, type Caller } from './identity.ts';
 import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleStretch, type GoogleTraffic } from './google-traffic.ts';
-import { roadFeatures, type GoogleRoads } from './google-roads.ts';
+import { CORRIDORS, roadFeatures, type GoogleRoads } from './google-roads.ts';
 import { NEARBY_KINDS, type GoogleExtras, type NearbyKind } from './google-extras.ts';
 import { Persistence, type DocStore } from './persist.ts';
 import { docsMedia, parseMedia, sqliteMedia, type MediaFile } from './media.ts';
 import { hourOfWeek } from './geo.ts';
-import { findDestination, geminiAnswer, localAnswer, nearestPlace, type AssistantContext } from './assistant.ts';
+import { asksState, findDestination, geminiAnswer, localAnswer, nearestPlace, placeWords, type AssistantContext } from './assistant.ts';
 
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
@@ -466,6 +467,57 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     return { items: items.slice(0, 25), at: t };
   });
 
+  // ───────── Vérifier trafic: one place or street, now ─────────
+  const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const STOP = /^(avenue|av|ave|boulevard|bd|route|rue|rond|point|pont|place|de|du|des|la|le|les|kinshasa|trafic|traffic|na|ya)$/;
+  const keyWords = (x: string) => fold(x).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.test(w));
+  interface Spot { name: string; lat: number; lng: number; id?: string; box?: [[number, number], [number, number]] }
+  /** What a person typed, as a place: a landmark, one of the main roads, then Google's address search. */
+  async function resolvePlace(q: string, t: number): Promise<Spot | null> {
+    const words = keyWords(q); if (!words.length) return null;
+    const lm = searchPlaces(q, 1)[0] ?? PLACES.find(p => words.every(w => keyWords(`${p.name} ${p.keywords.join(' ')}`).some(k => k.startsWith(w))));
+    if (lm) return { name: lm.name, lat: lm.lat, lng: lm.lng, id: lm.id };
+    const cor = CORRIDORS.find(c => words.every(w => keyWords(c.name).some(k => k.startsWith(w))));
+    if (cor) return { name: cor.name, lat: (cor.from[0] + cor.to[0]) / 2, lng: (cor.from[1] + cor.to[1]) / 2, box: [cor.from, cor.to] };
+    const hits = extras ? (await extras.geocode(expandStreetWords(q), t).catch(() => null)) ?? [] : [];
+    const h = hits.find(x => !/^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x.name));
+    return h ? { name: h.name.replace(/,\s*Kinshasa$/i, '').replace(/^Ave\b\.?/i, 'Avenue').replace(/^Av\.\s/i, 'Avenue ').replace(/^Bd\b\.?/i, 'Boulevard'), lat: h.lat, lng: h.lng, box: h.box } : null;
+  }
+  const PLACE_FACTOR: Record<string, number> = { 'limete-echangeur': 1.35, 'lumumba-pascal': 1.25, 'kalamu-victoire': 1.2, 'matadi-upn': 1.15, 'bypass-triangle': 1.05, 'universite-pontgabu': 1.1, 'kintambo-magasin': 1.0, 'mandela-30juin': 0.85, 'ndjili-aeroport': 0.8 };
+  const checked = new Map<string, { at: number; v: CheckResult }>();
+  async function checkSpot(spot: Spot, t: number): Promise<CheckResult> {
+    const key = `${spot.lat.toFixed(4)},${spot.lng.toFixed(4)}`, hit = checked.get(key);
+    if (hit && t - hit.at < 90_000) return { ...hit.v, name: spot.name };
+    const d = 0.004, box = { w: spot.lng - d, e: spot.lng + d, s: spot.lat - d, n: spot.lat + d };
+    const states = streetStates(store, box, t);
+    const readings: Array<{ stretches: GoogleStretch[]; at: number }> = [];
+    const snap = roads?.snapshot(); if (snap) readings.push({ stretches: snap.stretches, at: snap.at });
+    // A street Google knows the extent of, with no member driving it just now: one reading along it (cached 15 min, within the daily cap).
+    const liveHere = states.some(s => s.source === 'live');
+    if (google && spot.box && !liveHere) {
+      const g = await google.along(spot.box[0], spot.box[1], t).catch(() => null);
+      if (g?.length) readings.push({ stretches: g, at: t });
+    }
+    const v = checkPlace({ name: spot.name, lat: spot.lat, lng: spot.lng, area: nearestPlace(spot.lat, spot.lng) },
+      { states, google: readings, incidents: incidents.inBox({ w: box.w - d, e: box.e + d, s: box.s - d, n: box.n + d }, t), cityLoad: stats(t).congestion / 100,
+        placeFactor: spot.id ? PLACE_FACTOR[spot.id] : undefined, now: t });
+    checked.set(key, { at: t, v }); if (checked.size > 500) checked.delete(checked.keys().next().value!);
+    return v;
+  }
+  app.get<{ Querystring: { q?: string; lat?: string; lng?: string; name?: string } }>('/api/check', async (req, reply) => {
+    const t = now(), lat = Number(req.query.lat), lng = Number(req.query.lng);
+    let spot: Spot | null = null;
+    if (Number.isFinite(lat) && Number.isFinite(lng) && inKinshasa({ lat, lng })) spot = { name: String(req.query.name ?? '').slice(0, 80) || nearestPlace(lat, lng), lat, lng };
+    else {
+      const q = String(req.query.q ?? '').trim().slice(0, 120);
+      if (q.length < 3) return reply.code(400).send({ error: 'q' });
+      spot = await resolvePlace(q, t);
+    }
+    if (!spot) return reply.code(404).send({ error: 'notfound' });
+    reply.header('cache-control', 'no-store');
+    return { check: await checkSpot(spot, t) };
+  });
+
   // ───────── K-Flow AI assistant ─────────
   app.post<{ Body: { q?: string; lang?: string; lat?: number; lng?: number; mode?: string; flash?: boolean } }>('/api/assistant', async (req, reply) => {
     const q = String(req.body?.q ?? '').trim().slice(0, 500), flash = req.body?.flash === true;
@@ -482,6 +534,19 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       reports: s.reports.latest.map(i => ({ kind: i.kind, minutesAgo: Math.round((t - i.createdAt) / 60_000), near: nearestPlace(i.lat, i.lng) })),
       from: nearestPlace(at.lat, at.lng), route: null,
     };
+    // "Comment est le trafic à … ?": that place's state, measured where the app can, instead of a route there.
+    if (!flash && asksState(q)) {
+      const words = placeWords(q), lm = findDestination(q);
+      const spot = (words ? await resolvePlace(words, t) : null) ?? (lm ? { name: lm.name, lat: lm.lat, lng: lm.lng, id: PLACES.find(p => p.name === lm.name)?.id } : null);
+      if (spot) {
+        const k = await checkSpot(spot, t);
+        ctx.place = { name: k.name, area: k.area, level: k.level, source: k.source, ageMin: k.ageMin, confidence: k.confidence, speedKmh: k.speedKmh,
+          delayMinPerKm: k.delayMinPerKm, trips: k.trips, reports: k.reports, forecast: k.forecast };
+        const ai = await geminiAnswer(q, ctx, geminiKey);
+        community.count('assistant', t);
+        return { answer: ai ?? localAnswer(q, ctx), engine: ai ? 'gemini' : 'k-flow', route: null, check: k, balance: paid.balance, cost: paid.caller ? TOKENS.cost.assistant : 0 };
+      }
+    }
     const dest = flash ? null : findDestination(q);
     let route: { name: string; lat: number; lng: number } | null = null;
     if (dest && osrm) try {
