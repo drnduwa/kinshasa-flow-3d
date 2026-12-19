@@ -67,7 +67,7 @@ export function checkUi(d: CheckDeps) {
       <div class="chd"><h2>🔎 ${x.title}</h2><button class="xbtn" data-x aria-label="close">✕</button></div>
       <form class="cq"><input id="chkQ" autocomplete="off" enterkeyhint="search" placeholder="${esc(x.ph)}" maxlength="80"><button class="btn pri">${x.go}</button></form>
       <div id="chkOut"><div class="small muted" style="margin:10px 2px 6px">${x.axes}</div><div class="caxes">${AXES.map(a => `<button class="chip" data-q="${esc(a)}">${esc(a.replace(/^(Avenue|Boulevard) (des |du |de l'|de la )?/, ''))}</button>`).join('')}</div></div></div>`;
-    document.body.append(el);
+    (document.getElementById('phone') ?? document.body).append(el);   // inside the phone frame, like the app's other sheets
     el.addEventListener('click', e => { if (e.target === el) close(); });
     el.querySelector<HTMLElement>('[data-x]')!.onclick = close;
     const input = el.querySelector<HTMLInputElement>('#chkQ')!;
