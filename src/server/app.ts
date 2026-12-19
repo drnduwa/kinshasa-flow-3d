@@ -475,13 +475,26 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   /** What a person typed, as a place: a landmark, one of the main roads, then Google's address search. */
   async function resolvePlace(q: string, t: number): Promise<Spot | null> {
     const words = keyWords(q); if (!words.length) return null;
-    const lm = searchPlaces(q, 1)[0] ?? PLACES.find(p => words.every(w => keyWords(`${p.name} ${p.keywords.join(' ')}`).some(k => k.startsWith(w))));
-    if (lm) return { name: lm.name, lat: lm.lat, lng: lm.lng, id: lm.id };
-    const cor = CORRIDORS.find(c => words.every(w => keyWords(c.name).some(k => k.startsWith(w))));
-    if (cor) return { name: cor.name, lat: (cor.from[0] + cor.to[0]) / 2, lng: (cor.from[1] + cor.to[1]) / 2, box: [cor.from, cor.to] };
-    const hits = extras ? (await extras.geocode(expandStreetWords(q), t).catch(() => null)) ?? [] : [];
-    const h = hits.find(x => !/^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x.name));
-    return h ? { name: h.name.replace(/,\s*Kinshasa$/i, '').replace(/^Ave\b\.?/i, 'Avenue').replace(/^Av\.\s/i, 'Avenue ').replace(/^Bd\b\.?/i, 'Boulevard'), lat: h.lat, lng: h.lng, box: h.box } : null;
+    const road = /\b(avenue|av|ave|boulevard|bd|route|rue|chauss)/i.test(q);
+    const landmark = (): Spot | null => {
+      const lm = searchPlaces(q, 1)[0] ?? PLACES.find(p => words.every(w => keyWords(`${p.name} ${p.keywords.join(' ')}`).some(k => k.startsWith(w))));
+      return lm ? { name: lm.name, lat: lm.lat, lng: lm.lng, id: lm.id } : null;
+    };
+    const corridor = (): Spot | null => {
+      const c = CORRIDORS.find(c => words.every(w => keyWords(c.name).some(k => k.startsWith(w))));
+      return c ? { name: c.name, lat: (c.from[0] + c.to[0]) / 2, lng: (c.from[1] + c.to[1]) / 2, box: [c.from, c.to] } : null;
+    };
+    const address = async (): Promise<Spot | null> => {
+      const hits = extras ? (await extras.geocode(expandStreetWords(q), t).catch(() => null)) ?? [] : [];
+      const h = hits.find(x => !/^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x.name)); if (!h) return null;
+      const g = h.name.replace(/,\s*Kinshasa$/i, '').replace(/^Ave\b\.?/i, 'Avenue').replace(/^Av\.\s/i, 'Avenue ').replace(/^Bd\b\.?/i, 'Boulevard');
+      // Google may know the street by a newer name (Huileries is now Avenue de la Démocratie): keep the name people typed too.
+      const typed = expandStreetWords(q).replace(/^\w/, c => c.toUpperCase());
+      const same = words.every(w => keyWords(g).some(k => k.startsWith(w)));
+      return { name: same ? g : `${typed} (${g})`, lat: h.lat, lng: h.lng, box: h.box };
+    };
+    // A street name looks for the main roads and Google first; a landmark's name for the landmark first.
+    return road ? corridor() ?? (await address()) ?? landmark() : landmark() ?? corridor() ?? (await address());
   }
   const PLACE_FACTOR: Record<string, number> = { 'limete-echangeur': 1.35, 'lumumba-pascal': 1.25, 'kalamu-victoire': 1.2, 'matadi-upn': 1.15, 'bypass-triangle': 1.05, 'universite-pontgabu': 1.1, 'kintambo-magasin': 1.0, 'mandela-30juin': 0.85, 'ndjili-aeroport': 0.8 };
   const checked = new Map<string, { at: number; v: CheckResult }>();
@@ -492,10 +505,12 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const states = streetStates(store, box, t);
     const readings: Array<{ stretches: GoogleStretch[]; at: number }> = [];
     const snap = roads?.snapshot(); if (snap) readings.push({ stretches: snap.stretches, at: snap.at });
-    // A street Google knows the extent of, with no member driving it just now: one reading along it (cached 15 min, within the daily cap).
-    const liveHere = states.some(s => s.source === 'live');
-    if (google && spot.box && !liveHere) {
-      const g = await google.along(spot.box[0], spot.box[1], t).catch(() => null);
+    // No member driving there just now: one Google reading along the street (its extent when known, else about 900 m
+    // across the spot), cached 15 minutes and taken from the routes' share of the daily cap.
+    const liveHere = states.some(s => s.source === 'live' && Math.abs(s.coords[0][0] - spot.lng) < 0.0025 && Math.abs(s.coords[0][1] - spot.lat) < 0.0025);
+    if (google && !liveHere) {
+      const ends: [[number, number], [number, number]] = spot.box ?? [[spot.lat, spot.lng - 0.004], [spot.lat, spot.lng + 0.004]];
+      const g = await google.along(ends[0], ends[1], t).catch(() => null);
       if (g?.length) readings.push({ stretches: g, at: t });
     }
     const v = checkPlace({ name: spot.name, lat: spot.lat, lng: spot.lng, area: nearestPlace(spot.lat, spot.lng) },
