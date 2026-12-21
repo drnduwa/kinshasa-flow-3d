@@ -19,7 +19,8 @@ export const CORRIDORS: Corridor[] = [
 ];
 
 export interface RoadStretch extends GoogleStretch { road: string }
-export interface RoadSnapshot { at: number; slot: string; stretches: RoadStretch[] }
+/** partial: some roads got no answer (a timeout, say), so the round is tried again on the next look. */
+export interface RoadSnapshot { at: number; slot: string; stretches: RoadStretch[]; partial?: boolean }
 
 /** Kinshasa (UTC+1) window name for a time: morning 6-11, midday 11-16, evening 16-21; null at night. */
 export function windowOf(t: number): string | null {
@@ -36,6 +37,8 @@ export function googleRoads({ google, docs = null, corridors = CORRIDORS, log = 
     loaded = true;
     const d = await docs.get('google_traffic', 'main_roads').catch(() => null);
     if (d && typeof d.json === 'string') { try { snap = JSON.parse(d.json) as RoadSnapshot; } catch { /* ignore */ } }
+    // A round saved before rounds were marked partial counts as partial when some roads are missing from it.
+    if (snap && snap.partial === undefined && new Set(snap.stretches.map(s => s.road)).size < corridors.length) snap.partial = true;
   };
   return {
     snapshot: () => snap,
@@ -45,15 +48,18 @@ export function googleRoads({ google, docs = null, corridors = CORRIDORS, log = 
       busy = true;
       try {
         await load();
-        const slot = windowOf(t) ?? (snap ? null : 'first');
-        if (!slot || snap?.slot === slot) return false;
-        const stretches: RoadStretch[] = [];
-        for (const c of corridors) {
-          const v = await google.along(c.from, c.to, t, 'roads');
-          for (const s of v ?? []) stretches.push({ ...s, road: c.name });
-        }
+        const slot = windowOf(t) ?? (snap && !snap.partial ? null : snap?.slot ?? 'first');
+        if (!slot || (snap?.slot === slot && !snap.partial)) return false;
+        // Roads already measured in a partial round of this window are kept; only the missing ones are asked again.
+        const kept = snap?.slot === slot && snap.partial ? snap.stretches : [];
+        const todo = corridors.filter(c => !kept.some(s => s.road === c.name));
+        // All roads at once, so the round fits in one request's time on servers that only run while answering.
+        const got = await Promise.all(todo.map(c => google.along(c.from, c.to, t, 'roads').catch(() => null)));
+        const stretches: RoadStretch[] = [...kept];
+        let missing = 0;
+        got.forEach((v, i) => { if (v == null) missing++; for (const s of v ?? []) stretches.push({ ...s, road: todo[i].name }); });
         if (!stretches.length) return false;
-        snap = { at: t, slot, stretches };
+        snap = { at: t, slot, stretches, ...(missing ? { partial: true } : {}) };
         if (docs) await docs.write([{ col: 'google_traffic', id: 'main_roads', data: { at: t, json: JSON.stringify(snap) } }]).catch(() => {});
         log(`Google main roads: ${stretches.length} stretches on ${corridors.length} roads`);
         return true;

@@ -64,3 +64,17 @@ test("the map's traffic shows Google's main roads, labelled, and stops showing t
   assert.equal(fc.features.length, 2);
   assert.deepEqual([fc.features[0].properties.source, fc.features[0].properties.level, fc.features[0].properties.road], ['google', 'bouchon', 'Road A']);
 });
+
+test('a round where some roads got no answer is finished on the next look, without asking the answered roads again', async () => {
+  let fail = true; const asked: string[] = [];
+  const g: GoogleTraffic = { status: () => ({ on: true, usedToday: 0, dailyMax: 30, roadsUsed: 0, roadsMax: 18 }),
+    async along(from) { asked.push(String(from[0])); if (fail && from[0] === -4.34) return null; return [{ coords: [[15.30, from[0]], [15.31, from[0]]] as Array<[number, number]>, level: 'modere' }]; } };
+  const roads = googleRoads({ google: g, corridors: two });
+  assert.equal(await roads.tick(KIN(22)), true);
+  assert.equal(roads.snapshot()!.partial, true); assert.equal(roads.snapshot()!.stretches.length, 1);
+  fail = false; asked.length = 0;
+  assert.equal(await roads.tick(KIN(23)), true, 'tried again at night because the first round was partial');
+  assert.deepEqual(asked, ['-4.34'], 'only the missing road');
+  assert.equal(roads.snapshot()!.partial, undefined); assert.equal(roads.snapshot()!.stretches.length, 2);
+  assert.equal(await roads.tick(KIN(23) + 60_000), false);
+});

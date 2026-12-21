@@ -101,9 +101,14 @@ setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 // On Cloud Run the server only has CPU while it answers someone, so timers can stall when nobody is on the app:
 // visits also start the 15-minute Google road round and the 5-minute save when they are due.
 let lastRoads = 0, lastSave = Date.now();
-app.addHook('onRequest', async () => {
+app.addHook('onRequest', async req => {
   const t = Date.now();
-  if (roads && t - lastRoads > 15 * 60_000) { lastRoads = t; void roads.tick(t).catch(() => {}); }
+  if (roads && t - lastRoads > 15 * 60_000) {
+    lastRoads = t;
+    // The map's traffic request waits for the round (a few seconds at most), so Google's answers arrive while there is CPU.
+    const round = roads.tick(t).catch(() => false);
+    if (req.url.startsWith('/api/traffic')) await round;
+  }
   if (app.persistence && t - lastSave > 5 * 60_000) { lastSave = t; void app.persistence.flush(t).catch(() => {}); }
 });
 if (roads) {
