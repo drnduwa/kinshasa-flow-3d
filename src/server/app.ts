@@ -368,7 +368,10 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     return { balance: await wallet.open(c.uid, t), history: await wallet.history(c.uid), packs: PACKS, operators: OPERATORS, tokens: TOKENS,
       provider: payments.id, live: payments.live, store: wallet.kind };
   });
-  app.post<{ Body: { pack?: string; operator?: string; phone?: string } }>('/api/wallet/checkout', async (req, reply) => {
+  // The page the member paid from, so they come back to the same address (the app's own address or kinshasaflow.online).
+  const returnBases = new Set([publicBaseUrl, 'https://kinshasaflow.online', 'https://www.kinshasaflow.online', ...String(process.env.PUBLIC_ORIGINS ?? '').split(',')].map(x => x.trim()).filter(Boolean));
+  const returnBase = (origin?: string) => (origin && returnBases.has(origin) ? origin : publicBaseUrl);
+  app.post<{ Body: { pack?: string; operator?: string; phone?: string; origin?: string } }>('/api/wallet/checkout', async (req, reply) => {
     const c = await who(req.headers.authorization);
     if (!c) return reply.code(401).send({ error: 'signin' });
     const pack = PACKS.find(p => p.id === req.body?.pack), op = OPERATORS.find(o => o === req.body?.operator);
@@ -379,7 +382,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
       phone: maskPhone(phone), status: 'pending', provider: payments.id, live: payments.live, createdAt: t, updatedAt: t };
     await wallet.savePayment(p);
     try {
-      const r = await payments.start({ ...p, phone }, `${publicBaseUrl}/app.html?pay=${p.id}`);
+      const r = await payments.start({ ...p, phone }, `${returnBase(req.body?.origin)}/app.html?pay=${p.id}`);
       return { payment: p, checkoutUrl: r.checkoutUrl, test: payments.id === 'test' };
     } catch (e) {
       await wallet.savePayment({ ...p, status: 'failed', updatedAt: now() });

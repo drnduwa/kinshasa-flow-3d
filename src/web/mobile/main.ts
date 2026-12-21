@@ -530,7 +530,7 @@ function pickRoute(i: number) {
   $('#rSum').textContent = `${mins} ${t('min')} · ${(r.distanceM / 1000).toFixed(1)} km · ${late ? t('delay', { n: late }) : t('nodelay')}`;
   renderMore();
   for (const b of $('#rList').querySelectorAll<HTMLElement>('[data-r]')) b.onclick = () => pickRoute(Number(b.dataset.r));
-  $<HTMLAnchorElement>('#r3d').href = '/?trip=1';
+  $<HTMLAnchorElement>('#r3d').href = '/index.html?trip=1';
   if (lastDest) {
     const ph = $<HTMLImageElement>('#rPhoto'), src = `/api/streetview.jpg?lat=${lastDest.pos[1].toFixed(5)}&lng=${lastDest.pos[0].toFixed(5)}`;
     if (!svOn) ph.hidden = true;

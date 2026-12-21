@@ -127,7 +127,7 @@ export function walletUi(d: WalletDeps) {
   }
   async function checkout(phone: string) {
     const x = t(); localStorage.setItem('kf-momo', phone);
-    const r = await fetch('/api/wallet/checkout', { method: 'POST', headers: { 'content-type': 'application/json', ...(await d.auth()) }, body: JSON.stringify({ pack, operator: op, phone }) });
+    const r = await fetch('/api/wallet/checkout', { method: 'POST', headers: { 'content-type': 'application/json', ...(await d.auth()) }, body: JSON.stringify({ pack, operator: op, phone, origin: location.origin }) });
     if (!r.ok) { d.toast(r.status === 400 ? x.phone + ' ?' : x.err); return; }
     const j = await r.json() as { payment: { id: string; amount: number; currency: string; phone: string; tokens: number }; checkoutUrl: string | null; test: boolean };
     if (j.checkoutUrl) { location.href = j.checkoutUrl; return; }   // OPTGateway's own payment page
