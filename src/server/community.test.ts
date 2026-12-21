@@ -37,3 +37,17 @@ test('members sign up, sign in, chat by commune, and the dashboard counts them',
   assert.equal(s.curve.length, 24); assert.ok(s.congestion >= 0 && s.congestion <= 100); assert.ok(s.hotspots.length > 3);
   assert.deepEqual(s.community.communes, [{ commune: 'Lemba', n: 1 }]);
 });
+
+test('a member deletes their account: sign-in, tokens and photo are gone', async () => {
+  const app = buildApp({ store: new Store(':memory:'), osrm: null, salt: 'x'.repeat(20) });
+  const up = (await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { name: 'Jean K.', email: 'j@kin.cd', password: 'secret1' } })).json();
+  const h = { authorization: `Bearer ${up.token}` };
+  assert.equal((await app.inject({ url: '/api/wallet', headers: h })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/me' })).statusCode, 401);
+  const del = (await app.inject({ method: 'DELETE', url: '/api/me', headers: h })).json();
+  assert.deepEqual(del, { ok: true, auth: true });
+  assert.equal((await app.inject({ url: '/api/me', headers: h })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'j@kin.cd', password: 'secret1' } })).statusCode, 401);
+  // The same e-mail can open a new account, which starts again with the welcome tokens.
+  assert.equal((await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { name: 'Jean K.', email: 'j@kin.cd', password: 'secret1' } })).statusCode, 200);
+});

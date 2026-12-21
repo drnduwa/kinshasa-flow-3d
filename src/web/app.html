@@ -366,10 +366,12 @@ nav#tabs .fab em{font-style:normal;margin-top:30px}
     <div class="card menu" style="margin-top:14px">
       <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)"><span class="grow" data-t="me.lang"></span><button class="chip" data-lang="ln">Lingala</button><button class="chip" data-lang="fr">Français</button></div>
       <a href="/"><span class="ico" style="background:#1e3a5f">🚗</span><span class="grow" data-t="me.3d"></span>›</a>
-      <a href="/dashboard.html"><span class="ico" style="background:#3a3410">📊</span><span class="grow" data-t="me.dash"></span>›</a>
+      <a href="/dashboard.html" id="mDash"><span class="ico" style="background:#3a3410">📊</span><span class="grow" data-t="me.dash"></span>›</a>
       <button id="mJoin" hidden><span class="ico" style="background:#14532d">✨</span><span class="grow" data-t="me.join"></span>›</button>
       <button id="mOut"><span class="ico" style="background:#3b0d12">↩</span><span class="grow" data-t="me.out"></span></button>
+      <button id="mDel" hidden><span class="ico" style="background:#3b0d12">🗑️</span><span class="grow" style="color:#f87171" id="mDelTxt" data-t="me.del"></span></button>
     </div>
+    <p class="small muted" id="mDelInfo" style="margin:8px 4px 0" data-t="me.delInfo" hidden></p>
     <p class="note" style="justify-content:center"><span data-t="me.about"></span> · <span id="mMode"></span></p>
   </section>
 

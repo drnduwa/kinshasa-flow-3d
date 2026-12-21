@@ -21,6 +21,8 @@ export interface Backend {
     confirm(code: string, extra?: Pick<User, 'name' | 'commune' | 'vehicle'>): Promise<User>;
   };
   signOut(): Promise<void>;
+  /** Deletes the member's account and the data the app keeps on them, then signs out (App Store guideline 5.1.1(v)). */
+  deleteAccount(): Promise<void>;
   /** Calls back with the room's latest messages whenever they change; returns a stop function. */
   watchRoom(room: string, cb: (msgs: ChatMessage[]) => void): () => void;
   send(room: string, user: User, text: string, media?: MediaRef | null): Promise<void>;
@@ -29,7 +31,7 @@ export interface Backend {
   auth(): Promise<Record<string, string>>;
 }
 
-export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'phone' | 'code' | 'toomany' | 'other') { super(code); } }
+export class AuthError extends Error { constructor(public code: 'email' | 'password' | 'name' | 'exists' | 'credentials' | 'phone' | 'code' | 'toomany' | 'recent' | 'other') { super(code); } }
 
 const count = (what: string) => fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ what }) }).catch(() => {});
 
@@ -49,6 +51,11 @@ export function localBackend(): Backend {
     async signUp(s) { const r = await call<{ member: User; token: string }>('/api/auth/signup', s); localStorage.setItem(key, r.token); return r.member; },
     async signIn(email, password) { const r = await call<{ member: User; token: string }>('/api/auth/login', { email, password }); localStorage.setItem(key, r.token); return r.member; },
     async signOut() { await call('/api/auth/logout', {}).catch(() => {}); localStorage.removeItem(key); },
+    async deleteAccount() {
+      const r = await fetch('/api/me', { method: 'DELETE', headers: auth() });
+      if (!r.ok) throw new AuthError('other');
+      localStorage.removeItem(key);
+    },
     watchRoom(room, cb) {
       let stop = false, msgs: ChatMessage[] = [];
       const tick = async () => {
@@ -152,6 +159,21 @@ export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?
     },
     phone: opts.phone ? phoneSignIn() : undefined,
     async signOut() { await A.signOut(auth); },
+    async deleteAccount() {
+      const u = auth.currentUser; if (!u) throw new AuthError('other');
+      // The server removes the app's data (profile, tokens, photo) and, with its admin rights, the sign-in account itself.
+      const r = await fetch('/api/me', { method: 'DELETE', headers: { authorization: `Bearer ${await u.getIdToken()}` } });
+      if (!r.ok) throw new AuthError('other');
+      const j = await r.json().catch(() => ({})) as { auth?: boolean };
+      // If the server could not remove the sign-in account, the app does it (Firebase asks for a recent sign-in for that).
+      if (!j.auth) {
+        try { await A.deleteUser(u); } catch (e) {
+          if (String((e as { code?: string }).code ?? '').includes('requires-recent-login')) { await A.signOut(auth); throw new AuthError('recent'); }
+          throw new AuthError('other');
+        }
+      }
+      await A.signOut(auth).catch(() => {});
+    },
     watchRoom(room, cb) {
       // The example lines kept on the server open each room, so a new chat is not empty; members' messages come from Firestore.
       let samples: ChatMessage[] = [], live: ChatMessage[] = [];

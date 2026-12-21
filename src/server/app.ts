@@ -18,6 +18,7 @@ import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
 import { identity, type Caller } from './identity.ts';
 import { isRealSale, maskPhone, newPaymentId, OPERATORS, PACKS, sqliteWallet, TOKENS, type Payment, type WalletStore } from './wallet.ts';
+import type { AccountRemover } from './account.ts';
 import { testProvider, type PaymentProvider } from './payments.ts';
 import { googleLookup, type GoogleStretch, type GoogleTraffic } from './google-traffic.ts';
 import { CORRIDORS, roadFeatures, type GoogleRoads } from './google-roads.ts';
@@ -30,7 +31,7 @@ import { asksState, findDestination, geminiAnswer, localAnswer, nearestPlace, pl
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; old?: OldSite | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null; phoneSignIn?: boolean; dataPrefix?: string } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; old?: OldSite | null; accounts?: AccountRemover | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null; phoneSignIn?: boolean; dataPrefix?: string } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -51,7 +52,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, extras = null, docs = null, old = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, extras = null, docs = null, old = null, accounts = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -454,6 +455,20 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     if (!c) return reply.code(401).send({ error: 'signin' });
     await wallet.setPhoto(c.uid, null); photoCache.set(c.uid, null);
     return { ok: true };
+  });
+  // ───────── Account deletion (App Store guideline 5.1.1(v)) ─────────
+  // Removes the member's tokens, history, photo and profile, and their sign-in account. Payment records stay for the accounts.
+  app.delete('/api/me', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    await wallet.forget(c.uid); photoCache.delete(c.uid);
+    if (c.kind === 'local') { community.remove(c.uid.slice('local:'.length)); return { ok: true, auth: true }; }
+    let auth = false;
+    if (accounts) {
+      try { auth = (await accounts.remove(c.uid.slice('fb:'.length))).auth; }
+      catch (e) { req.log.warn(`Account deletion: ${(e as Error).message}`); }
+    }
+    return { ok: true, auth };
   });
   app.get<{ Params: { uid: string } }>('/api/photo/:uid', async (req, reply) => {
     const uid = req.params.uid.slice(0, 200);

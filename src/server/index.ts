@@ -12,6 +12,7 @@ import { Store } from './store.ts';
 import { loadHeights } from './heights.ts';
 import { nominatim } from './streets.ts';
 import { firestoreWallet, type WalletStore } from './wallet.ts';
+import { firebaseAccounts, type AccountRemover } from './account.ts';
 import { optgatewayProvider, testProvider } from './payments.ts';
 
 const port = Number(process.env.PORT ?? 8787);
@@ -59,6 +60,12 @@ if (serviceAccount) {
   try { wallet = await firestoreWallet(serviceAccount, dataPrefix); console.warn('Token wallets: Firestore'); }
   catch (e) { console.error('FIREBASE_SERVICE_ACCOUNT unusable, token wallets stay in SQLite:', (e as Error).message); }
 }
+// Account deletion from the app: the member's profile and Firebase sign-in account (admin rights of the service account).
+let accounts: AccountRemover | null = null;
+if (serviceAccount) {
+  try { accounts = await firebaseAccounts(serviceAccount, dataPrefix, m => console.warn(m)); }
+  catch (e) { console.error('Account deletion by the server is off:', (e as Error).message); }
+}
 // Payments: OPTGateway when its settings are present, otherwise the in-app test checkout (no money moves).
 // Real money only when nothing can be lost: balances and payment records in Firestore (the free server's SQLite file
 // is wiped on every restart) and a webhook secret, so each payment is confirmed by OPTGateway's signed message.
@@ -96,7 +103,7 @@ if (original) {
   catch (e) { console.error('Old site profiles unreadable:', (e as Error).message); }
 }
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
-  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs, old });
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs, old, accounts });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 // On Cloud Run the server only has CPU while it answers someone, so timers can stall when nobody is on the app:
 // visits also start the 15-minute Google road round and the 5-minute save when they are due.

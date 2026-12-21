@@ -94,6 +94,8 @@ export class Community {
     const row = this.db.prepare('SELECT m.* FROM sessions s JOIN members m ON m.id = s.member WHERE s.token = ?').get(sha(token)) as Row | undefined;
     return row ? toMember(row) : null;
   }
+  /** Deletes a member of this server and their sign-in sessions (account deletion). */
+  remove(id: string) { this.db.prepare('DELETE FROM sessions WHERE member = ?').run(id); this.db.prepare('DELETE FROM members WHERE id = ?').run(id); }
   logout(token: string | undefined) { if (token) this.db.prepare('DELETE FROM sessions WHERE token = ?').run(sha(token)); }
 
   messages(room: string, after: number, limit = 60): Message[] {

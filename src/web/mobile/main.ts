@@ -16,6 +16,9 @@ import { aiPanel } from './ai.ts';
 import { checkUi, type CheckResult } from './check.ts';
 import { mapCars } from './cars.ts';
 import { walletUi } from './wallet.ts';
+import { inIosApp } from './platform.ts';
+/** Inside the App Store app: no Google pop-up and no token sales (Apple guidelines 4 and 3.1.1). */
+const IOS_APP = inIosApp();
 import { social } from './social.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -68,7 +71,7 @@ function setBalance(n: number | null) {
   $('#hWal').hidden = n === null; $('#hBal').textContent = String(n ?? '–'); $('#mBal').textContent = String(n ?? '–');
 }
 function askSignin() { toast(t('wal.signin')); setTimeout(() => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); }, 1200); }
-const wallet = walletUi({ lang: getLang, auth: () => backend.auth(), onBalance: setBalance, toast, signedIn: () => !!user, needSignin: askSignin });
+const wallet = walletUi({ lang: getLang, auth: () => backend.auth(), onBalance: setBalance, toast, signedIn: () => !!user, needSignin: askSignin, noSales: IOS_APP });
 const ai = aiPanel({ lang: getLang, auth: () => backend.auth(), pos: () => (myPos && inKin(myPos) ? myPos : null), mode: () => travel, signedIn: () => !!user,
   onRoute: (pos, name) => { go('map'); void routeTo(pos, name); }, onBalance: setBalance, needTokens: () => void wallet.empty(), needSignin: askSignin,
   onCheck: c => chk.open(undefined, c as CheckResult) });
@@ -710,9 +713,26 @@ function renderMe() {
   $('#mSub').textContent = user ? `${user.email || user.phone || ''}${user.createdAt ? ' · ' + t('me.since', { d: new Date(user.createdAt).toLocaleDateString('fr-FR') }) : ''}` : t('me.guest');
   $('#mTags').innerHTML = user ? [user.commune && `📍 ${esc(user.commune)}`, `${t(`v.${user.vehicle}` as Key)}`].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join('') : '';
   $('#mJoin').hidden = !!user; $('#mOut').hidden = !user; $('#mWallet').hidden = !user;
+  $('#mDel').hidden = !user; $('#mDelInfo').hidden = !user; delArmed = false; $('#mDelTxt').textContent = t('me.del');
   $('#mMode').textContent = backend.kind === 'firebase' ? 'Firebase' : 'serveur démo';
 }
 $('#mOut').onclick = async () => { await backend.signOut(); user = null; setBalance(null); ai.close(); wallet.close(); localStorage.removeItem('kf-guest'); stopRoom?.(); welcome(); };
+/** Account deletion from the profile: a first tap asks to confirm, the second deletes. */
+let delArmed = false;
+$('#mDel').onclick = async () => {
+  if (!user) return;
+  if (!delArmed) { delArmed = true; $('#mDelTxt').textContent = t('me.delSure'); return; }
+  ($('#mDel') as HTMLButtonElement).disabled = true;
+  try {
+    await backend.deleteAccount();
+    user = null; setBalance(null); ai.close(); wallet.close(); localStorage.removeItem('kf-guest'); stopRoom?.();
+    toast(t('me.delDone')); welcome();
+  } catch (e) {
+    const recent = e instanceof AuthError && e.code === 'recent';
+    toast(t(recent ? 'me.delRecent' : 'auth.err.other'));
+    if (recent) { user = null; setBalance(null); showAuth(); setAuthMode('in'); }
+  } finally { ($('#mDel') as HTMLButtonElement).disabled = false; delArmed = false; $('#mDelTxt').textContent = t('me.del'); }
+};
 $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); setAuthMode('up'); };
 
 // ───────── Start ─────────
@@ -720,7 +740,8 @@ $('#mJoin').onclick = () => { localStorage.removeItem('kf-guest'); showAuth(); s
   $('#authMark').innerHTML = WORDMARK;
   setLang(getLang());
   backend = await pickBackend();
-  $('#googleBox').hidden = !backend.google;
+  $('#googleBox').hidden = !backend.google || IOS_APP;
+  if (IOS_APP) { $('#mDash').hidden = true; for (const el of document.querySelectorAll<HTMLElement>('#mWallet .wchip')) el.dataset.t = 'wal.view'; for (const el of document.querySelectorAll<HTMLElement>('#mWallet [data-t="wal.sub"]')) el.dataset.t = 'wal.subIos'; }
   $('#aWay').hidden = !backend.phone; setAuthWay(backend.phone ? 'phone' : 'email');
   try { user = await backend.current(); } catch { user = null; }
   applyText();

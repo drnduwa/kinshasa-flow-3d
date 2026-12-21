@@ -48,6 +48,8 @@ export interface WalletStore {
   /** A member's profile picture as a data: URL (small JPEG), or null. */
   photo(uid: string): Promise<string | null>;
   setPhoto(uid: string, dataUrl: string | null): Promise<void>;
+  /** Deletes a member's balance, token history and photo (account deletion). Payment records are kept for the accounts. */
+  forget(uid: string): Promise<void>;
 }
 
 // ───────── SQLite ─────────
@@ -91,6 +93,9 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
     async setPhoto(uid: string, data: string | null) {
       if (data) db.prepare('INSERT INTO photos (uid, data) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data').run(uid, data);
       else db.prepare('DELETE FROM photos WHERE uid = ?').run(uid);
+    },
+    async forget(uid: string) {
+      for (const t of ['wallets', 'ledger', 'photos']) db.prepare(`DELETE FROM ${t} WHERE uid = ?`).run(uid);
     },
   };
   return s;
@@ -139,6 +144,7 @@ export async function firestoreWallet(serviceAccountJson: string, prefix = ''): 
     },
     async photo(uid) { const d = await coll('photos').doc(uid).get(); return d.exists ? String(d.data()?.data ?? '') || null : null; },
     async setPhoto(uid, data) { const ref = coll('photos').doc(uid); if (data) await ref.set({ data, at: Date.now() }); else await ref.delete(); },
+    async forget(uid) { await db.recursiveDelete(wallet(uid)); await coll('photos').doc(uid).delete(); },
   };
   return s;
 }
