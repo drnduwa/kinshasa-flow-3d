@@ -7,6 +7,7 @@
  * Every member starts here with the welcome tokens, whatever they had on the old site (Dr's choice, 21 Dec 2026).
  * The carry-over below stays off unless CARRYOVER_* rates are set, and the app no longer shows it.
  */
+import { adminCredential } from './admin-cred.ts';
 import type { WalletStore } from './wallet.ts';
 
 /** The original project's public web-app settings (identifiers, not secrets). Its web API key comes from the environment. */
@@ -22,17 +23,37 @@ export const ORIGINAL_PREFIX = 'kf_';
 export interface OriginalSettings { firebase: Record<string, string>; serviceAccount: string; prefix: string }
 
 /**
- * Both FIREBASE_ORIGINAL_API_KEY and FIREBASE_ORIGINAL_SERVICE_ACCOUNT, with a key that belongs to the original
- * project, switch the app over. Anything else leaves it on its own project as before.
+ * Two ways to switch the app over to the original project:
+ * - on Google Cloud Run inside that project, FIREBASE_ORIGINAL=adc: no key file; the web API key is read from Firebase
+ *   with the service's own identity (or given in FIREBASE_ORIGINAL_API_KEY);
+ * - anywhere else, FIREBASE_ORIGINAL_API_KEY and FIREBASE_ORIGINAL_SERVICE_ACCOUNT (a key for that project).
+ * Anything else leaves the app on its own project as before.
  */
-export function originalSettings(env: Record<string, string | undefined>, log: (m: string) => void = () => {}): OriginalSettings | null {
-  const key = env.FIREBASE_ORIGINAL_API_KEY?.trim(), sa = env.FIREBASE_ORIGINAL_SERVICE_ACCOUNT?.trim();
+export async function originalSettings(env: Record<string, string | undefined>, log: (m: string) => void = () => {},
+  fetchKey: () => Promise<string | null> = webApiKey): Promise<OriginalSettings | null> {
+  let key = env.FIREBASE_ORIGINAL_API_KEY?.trim(), sa = env.FIREBASE_ORIGINAL_SERVICE_ACCOUNT?.trim();
+  if (env.FIREBASE_ORIGINAL?.trim() === 'adc') {
+    sa = 'adc';
+    if (!key) { try { key = (await fetchKey()) ?? undefined; } catch (e) { log(`Old site accounts: could not read the web API key (${(e as Error).message}).`); } }
+    if (!key) { log('Old site accounts: no web API key (set FIREBASE_ORIGINAL_API_KEY), so the app stays on its own project.'); return null; }
+    return { firebase: { ...ORIGINAL, apiKey: key }, serviceAccount: sa, prefix: ORIGINAL_PREFIX };
+  }
   if (!key && !sa) return null;
   if (!key || !sa) { log(`Old site accounts: ${!key ? 'FIREBASE_ORIGINAL_API_KEY' : 'FIREBASE_ORIGINAL_SERVICE_ACCOUNT'} is missing, so the app stays on its own project.`); return null; }
   let pid = '';
   try { pid = String(JSON.parse(sa).project_id ?? ''); } catch { log('Old site accounts: FIREBASE_ORIGINAL_SERVICE_ACCOUNT is not valid JSON, so the app stays on its own project.'); return null; }
   if (pid !== ORIGINAL.projectId) { log(`Old site accounts: the key is for project "${pid}", not ${ORIGINAL.projectId}, so the app stays on its own project.`); return null; }
   return { firebase: { ...ORIGINAL, apiKey: key }, serviceAccount: sa, prefix: ORIGINAL_PREFIX };
+}
+
+/** The original web app's API key, read from the Firebase Management API with the service's own Google identity. */
+async function webApiKey(): Promise<string | null> {
+  const { applicationDefault } = await import('firebase-admin/app');
+  const { access_token } = await applicationDefault().getAccessToken();
+  const r = await fetch(`https://firebase.googleapis.com/v1beta1/projects/${ORIGINAL.projectId}/webApps/${ORIGINAL.appId}/config`, { headers: { authorization: `Bearer ${access_token}` } });
+  if (!r.ok) throw new Error(`Firebase answered ${r.status}`);
+  const j = await r.json() as { apiKey?: string };
+  return j.apiKey || null;
 }
 
 export interface OldAccount {
@@ -81,10 +102,10 @@ export function worthOf(rules: CarryRules | null, a: { fc: number; stars: number
 }
 
 export async function oldSite(serviceAccountJson: string, rules: CarryRules | null, prefix = ORIGINAL_PREFIX): Promise<OldSite> {
-  const { initializeApp, cert, getApps } = await import('firebase-admin/app');
+  const { initializeApp, getApps } = await import('firebase-admin/app');
   const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
   const { getAuth } = await import('firebase-admin/auth');
-  const app = getApps().find(a => a.name === 'original') ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) }, 'original');
+  const app = getApps().find(a => a.name === 'original') ?? initializeApp({ credential: await adminCredential(serviceAccountJson) }, 'original');
   const db = getFirestore(app), auth = getAuth(app);
   const done = (sub: string) => db.collection(`${prefix}carryover`).doc(sub);
   let count: { n: number; at: number } | null = null;

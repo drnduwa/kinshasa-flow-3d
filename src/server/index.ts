@@ -35,7 +35,7 @@ if (!heights) console.warn('No building-height grid in data/: buildings use map 
 // Firebase web app settings (public by design; protect data with Firestore rules and authorised domains).
 // With the original site's keys (FIREBASE_ORIGINAL_API_KEY and FIREBASE_ORIGINAL_SERVICE_ACCOUNT), members sign in on the
 // old site's Firebase project with the accounts they already have, and this app's data goes in its own "kf_" collections there.
-const original = originalSettings(process.env, m => console.error(m));
+const original = await originalSettings(process.env, m => console.error(m));
 const own = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
   apiKey: process.env.FIREBASE_API_KEY, projectId: process.env.FIREBASE_PROJECT_ID,
   authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`,
@@ -98,6 +98,14 @@ if (original) {
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
   wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs, old });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
+// On Cloud Run the server only has CPU while it answers someone, so timers can stall when nobody is on the app:
+// visits also start the 15-minute Google road round and the 5-minute save when they are due.
+let lastRoads = 0, lastSave = Date.now();
+app.addHook('onRequest', async () => {
+  const t = Date.now();
+  if (roads && t - lastRoads > 15 * 60_000) { lastRoads = t; void roads.tick(t).catch(() => {}); }
+  if (app.persistence && t - lastSave > 5 * 60_000) { lastSave = t; void app.persistence.flush(t).catch(() => {}); }
+});
 if (roads) {
   // First look 20 s after start (after Firestore has loaded), then every 15 minutes; a round runs once per window.
   setTimeout(() => void roads.tick(Date.now()).catch(e => console.warn(`Google main roads: ${(e as Error).message}`)), 20_000).unref();

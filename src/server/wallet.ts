@@ -7,6 +7,7 @@
  * server's SQLite file (reset when a free Render instance restarts). Every change is a ledger line, and a payment
  * is credited once only, by its reference.
  */
+import { adminCredential } from './admin-cred.ts';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -97,9 +98,9 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
 
 // ───────── Firestore (firebase-admin) ─────────
 export async function firestoreWallet(serviceAccountJson: string, prefix = ''): Promise<WalletStore> {
-  const { initializeApp, cert, getApps } = await import('firebase-admin/app');
+  const { initializeApp, getApps } = await import('firebase-admin/app');
   const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
-  const app = getApps().find(a => a.name === 'wallet') ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) }, 'wallet');
+  const app = getApps().find(a => a.name === 'wallet') ?? initializeApp({ credential: await adminCredential(serviceAccountJson) }, 'wallet');
   const db = getFirestore(app);
   const coll = (name: string) => db.collection(prefix + name);
   const wallet = (uid: string) => coll('wallets').doc(uid);

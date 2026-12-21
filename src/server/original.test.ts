@@ -4,17 +4,21 @@ import { carryRules, ORIGINAL, originalSettings, readOld, worthOf } from './orig
 
 const sa = (project_id: string) => JSON.stringify({ project_id, client_email: 'x@y', private_key: 'k' });
 
-test('the old site project is used only with both keys, and a key for that project', () => {
+test('the old site project is used only with both keys, and a key for that project', async () => {
   const logs: string[] = [];
-  assert.equal(originalSettings({}), null);
-  assert.equal(originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k' }, m => logs.push(m)), null);
-  assert.equal(originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: sa('kinshasa-flow') }, m => logs.push(m)), null);
-  assert.equal(originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: '{bad' }, m => logs.push(m)), null);
+  assert.equal(await originalSettings({}), null);
+  assert.equal(await originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k' }, m => logs.push(m)), null);
+  assert.equal(await originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: sa('kinshasa-flow') }, m => logs.push(m)), null);
+  assert.equal(await originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: '{bad' }, m => logs.push(m)), null);
   assert.equal(logs.length, 3);
-  const o = originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: sa(ORIGINAL.projectId) });
+  const o = await originalSettings({ FIREBASE_ORIGINAL_API_KEY: 'k', FIREBASE_ORIGINAL_SERVICE_ACCOUNT: sa(ORIGINAL.projectId) });
   assert.equal(o?.firebase.projectId, ORIGINAL.projectId);
   assert.equal(o?.firebase.apiKey, 'k');
   assert.equal(o?.prefix, 'kf_');
+  // On Cloud Run in that project: no key file, the web key read from Firebase.
+  const a = await originalSettings({ FIREBASE_ORIGINAL: 'adc' }, () => {}, async () => 'fetched');
+  assert.deepEqual([a?.serviceAccount, a?.firebase.apiKey], ['adc', 'fetched']);
+  assert.equal(await originalSettings({ FIREBASE_ORIGINAL: 'adc' }, () => {}, async () => null), null);
 });
 
 test('old profiles: FC, stars and a pass still running; carry rules and worth', () => {

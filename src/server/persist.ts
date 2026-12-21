@@ -9,6 +9,7 @@
 import type { Store, HourRow, SegmentRow } from './store.ts';
 import type { Incidents, SavedIncident } from './incidents.ts';
 import type { Community } from './community.ts';
+import { adminCredential } from './admin-cred.ts';
 
 /** The few document operations needed, so tests can use a memory copy instead of Firestore. */
 export interface DocStore {
@@ -43,9 +44,9 @@ export function memoryDocs(): DocStore & { data: Map<string, Map<string, Record<
 }
 
 export async function firestoreDocs(serviceAccountJson: string, prefix = ''): Promise<DocStore> {
-  const { initializeApp, cert, getApps } = await import('firebase-admin/app');
+  const { initializeApp, getApps } = await import('firebase-admin/app');
   const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
-  const app = getApps()[0] ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
+  const app = getApps()[0] ?? initializeApp({ credential: await adminCredential(serviceAccountJson) });
   const db = getFirestore(app);
   /** On a shared Firebase project (the original Kinshasa Flow site), this app's data sits in its own prefixed collections. */
   const coll = (name: string) => db.collection(prefix + name);
