@@ -46,8 +46,11 @@ const fb = original?.firebase ?? own;
 const serviceAccount = original?.serviceAccount ?? process.env.FIREBASE_SERVICE_ACCOUNT;
 const dataPrefix = original?.prefix ?? '';
 if (original) console.warn(`Sign-in: the original site's accounts (${original.firebase.projectId}); this app's data in "${dataPrefix}" collections`);
-// Phone-number sign-in: Firebase sends codes by SMS, billed per SMS beyond 10 a day, so it is on only with PHONE_SIGNIN=1.
-const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb, phoneSignIn: process.env.PHONE_SIGNIN === '1', dataPrefix };
+// Phone-number sign-in: Firebase sends codes by SMS, billed per SMS beyond the free ones. On the original site's project it
+// is on (Dr's yes, 21 Dec 2026: some old members only have a phone account; PHONE_SIGNIN=0 turns it off); on this app's
+// own project it stays off unless PHONE_SIGNIN=1.
+const phoneSignIn = original ? process.env.PHONE_SIGNIN !== '0' : process.env.PHONE_SIGNIN === '1';
+const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb, phoneSignIn, dataPrefix };
 // Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
 const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
 // Token balances in Firestore when a Firebase service account is given (JSON in FIREBASE_SERVICE_ACCOUNT), else in the SQLite file.
