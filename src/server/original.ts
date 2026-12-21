@@ -40,7 +40,7 @@ export interface OldAccount {
   pass: { type: string; until: number } | null;
   carried: { at: number; tokens: number; moved: boolean } | null;
 }
-export interface CarryRules { fcPerToken: number; starsPerToken: number; move: boolean }
+export interface CarryRules { fcPerToken: number; tokensPerStar: number; move: boolean }
 export interface OldSite {
   members(now: number): Promise<number | null>;
   account(sub: string, now: number): Promise<OldAccount | null>;
@@ -50,12 +50,12 @@ export interface OldSite {
   carry(sub: string, uid: string, wallet: WalletStore, now: number): Promise<{ tokens: number; balance: number | null } | { error: 'off' | 'none' | 'done' }>;
 }
 
-/** Carry-over rules from the environment: CARRYOVER_FC_PER_TOKEN, CARRYOVER_STARS_PER_TOKEN, CARRYOVER_MOVE=1. */
+/** Carry-over rules from the environment: CARRYOVER_FC_PER_TOKEN (FC for 1 token), CARRYOVER_TOKENS_PER_STAR, CARRYOVER_MOVE=1. */
 export function carryRules(env: Record<string, string | undefined>): CarryRules | null {
-  const fc = Number(env.CARRYOVER_FC_PER_TOKEN), st = Number(env.CARRYOVER_STARS_PER_TOKEN);
-  const fcPerToken = Number.isFinite(fc) && fc > 0 ? fc : 0, starsPerToken = Number.isFinite(st) && st > 0 ? st : 0;
-  if (!fcPerToken && !starsPerToken) return null;
-  return { fcPerToken, starsPerToken, move: env.CARRYOVER_MOVE === '1' };
+  const fc = Number(env.CARRYOVER_FC_PER_TOKEN), st = Number(env.CARRYOVER_TOKENS_PER_STAR);
+  const fcPerToken = Number.isFinite(fc) && fc > 0 ? fc : 0, tokensPerStar = Number.isFinite(st) && st > 0 ? st : 0;
+  if (!fcPerToken && !tokensPerStar) return null;
+  return { fcPerToken, tokensPerStar, move: env.CARRYOVER_MOVE === '1' };
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -77,7 +77,7 @@ export function readOld(d: Record<string, unknown> | null, now: number): Omit<Ol
 
 export function worthOf(rules: CarryRules | null, a: { fc: number; stars: number }) {
   if (!rules) return 0;
-  return (rules.fcPerToken ? Math.floor(a.fc / rules.fcPerToken) : 0) + (rules.starsPerToken ? Math.floor(a.stars / rules.starsPerToken) : 0);
+  return (rules.fcPerToken ? Math.floor(a.fc / rules.fcPerToken) : 0) + Math.floor(a.stars * rules.tokensPerStar);
 }
 
 export async function oldSite(serviceAccountJson: string, rules: CarryRules | null, prefix = ORIGINAL_PREFIX): Promise<OldSite> {

@@ -24,9 +24,9 @@ test('old profiles: FC, stars and a pass still running; carry rules and worth', 
     { fc: 550, stars: 30, pass: { type: 'monthly', until: now + 86_400_000 } });
   assert.equal(readOld({ hasActivePass: true, passExpiresAt: now - 1 }, now)!.pass, null);
   assert.equal(carryRules({}), null);
-  const r = carryRules({ CARRYOVER_FC_PER_TOKEN: '50', CARRYOVER_STARS_PER_TOKEN: '5' })!;
-  assert.deepEqual(r, { fcPerToken: 50, starsPerToken: 5, move: false });
-  assert.equal(worthOf(r, { fc: 550, stars: 30 }), 11 + 6);
+  const r = carryRules({ CARRYOVER_FC_PER_TOKEN: '10', CARRYOVER_TOKENS_PER_STAR: '5' })!;
+  assert.deepEqual(r, { fcPerToken: 10, tokensPerStar: 5, move: false });
+  assert.equal(worthOf(r, { fc: 555, stars: 3 }), 55 + 15);
   assert.equal(worthOf(null, { fc: 550, stars: 30 }), 0);
   assert.equal(carryRules({ CARRYOVER_FC_PER_TOKEN: '100', CARRYOVER_MOVE: '1' })!.move, true);
 });
@@ -36,7 +36,7 @@ test('routes: member count, a member\'s old account and one carry-over, only for
   const { Store } = await import('./store.ts');
   let carried = 0;
   const old = {
-    rules: { fcPerToken: 50, starsPerToken: 0, move: false },
+    rules: { fcPerToken: 50, tokensPerStar: 0, move: false },
     worth: (a: { fc: number }) => Math.floor(a.fc / 50),
     async members() { return 462; },
     async account(sub: string) { return sub === 'u1' ? { fc: 550, stars: 0, pass: null, carried: carried ? { at: 1, tokens: 11, moved: false } : null } : null; },
