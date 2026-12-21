@@ -84,6 +84,8 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   }
   const chatBy = new Map<string, number[]>();
   if (webRoot) void app.register(fastifyStatic, { root: webRoot });
+  // The privacy policy's older address (App Store Connect links /privacy.html; the old site also had /privacy).
+  app.get('/privacy', async (_req, reply) => reply.redirect('/privacy.html'));
 
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
 
