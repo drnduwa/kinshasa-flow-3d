@@ -68,8 +68,8 @@ export function walletUi(d: WalletDeps) {
     const r = await fetch('/api/wallet', { headers: await d.auth() });
     if (!r.ok) return null;
     w = await r.json(); d.onBalance(w!.balance);
-    // What the member had on the original site, when both apps share accounts.
-    try { const o = await fetch('/api/oldsite/account', { headers: await d.auth() }); old = o.ok ? await o.json() as OldInfo : null; } catch { old = null; }
+    // Old-site balances are not carried over (Dr's choice, 21 Dec 2026): every member starts with the welcome tokens.
+    // To show them again, fetch /api/oldsite/account into `old` here.
     return w;
   }
   function close() { el?.remove(); el = null; }

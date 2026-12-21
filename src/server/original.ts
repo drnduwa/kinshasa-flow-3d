@@ -4,8 +4,8 @@
  * members log in with the accounts they already have, and both apps share the same accounts.
  *
  * This app's own data then sits in collections that start with "kf_", beside the old site's and never in them.
- * It only reads the old site's member profile, to show the FC balance, stars and pass a member had there and, once
- * a rate is set, to carry them into this app's tokens once per member.
+ * Every member starts here with the welcome tokens, whatever they had on the old site (Dr's choice, 21 Dec 2026).
+ * The carry-over below stays off unless CARRYOVER_* rates are set, and the app no longer shows it.
  */
 import type { WalletStore } from './wallet.ts';
 
