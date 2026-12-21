@@ -12,6 +12,7 @@ import { heightAt, type HeightGrid } from './heights.ts';
 import { INCIDENT_KINDS, Incidents, type IncidentKind } from './incidents.ts';
 import { expandStreetWords, findStreets, streetReport, type Geocoder } from './streets.ts';
 import { checkPlace, type CheckResult } from './check.ts';
+import type { OldSite } from './original.ts';
 import type { Vehicle } from '../shared/traffic.ts';
 import { Community, ROOMS, type Room } from './community.ts';
 import { cityLoad, kinClock, levelOfRatio } from '../shared/forecast.ts';
@@ -29,7 +30,7 @@ import { asksState, findDestination, geminiAnswer, localAnswer, nearestPlace, pl
 declare module 'fastify' { interface FastifyInstance { persistence: Persistence | null } }
 
 export interface AppDeps { store: Store; osrm: Osrm | null; osrmFoot?: Osrm | null; salt: string; now?: () => number; logger?: boolean; demoTraffic?: boolean; webRoot?: string;
-  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null; phoneSignIn?: boolean } }
+  heights?: HeightGrid | null; geocoder?: Geocoder | null; wallet?: WalletStore; payments?: PaymentProvider; geminiKey?: string; publicBaseUrl?: string; google?: GoogleTraffic | null; roads?: GoogleRoads | null; extras?: GoogleExtras | null; docs?: DocStore | null; old?: OldSite | null; publicConfig?: { maptilerKey?: string; googleKey?: string; firebase?: Record<string, string> | null; phoneSignIn?: boolean; dataPrefix?: string } }
 
 /** Trip IDs are random per drive on the phone; the server only keeps a hash that changes daily. */
 export function tripHash(salt: string, trip: string, nowMs: number) {
@@ -50,7 +51,7 @@ function parseLatLng(q: string | undefined): [number, number] | null {
   return inKinshasa({ lat: v[0], lng: v[1] }) ? [v[0], v[1]] : null;
 }
 
-export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, extras = null, docs = null }: AppDeps) {
+export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, logger = false, demoTraffic = false, webRoot, heights = null, publicConfig = {}, geocoder = null, wallet: walletIn, payments = testProvider, geminiKey, publicBaseUrl = '', google = null, roads = null, extras = null, docs = null, old = null }: AppDeps) {
   const app = Fastify({ logger, bodyLimit: 256 * 1024 });
   const trips = new TripBuffer(now);
   const demo = demoTraffic ? new DemoTraffic() : undefined;
@@ -86,7 +87,7 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
   app.get('/api/health', async () => ({ ok: true, osrm: !!osrm, activeTrips: trips.size, demoTraffic, heights: !!heights }));
 
   /** Browser keys for optional map layers (satellite, Google 3D). Restrict them by website in each provider's console. */
-  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, phoneSignIn: !!(publicConfig.phoneSignIn && publicConfig.firebase), demoTraffic,
+  app.get('/api/config', async () => ({ maptilerKey: publicConfig.maptilerKey ?? null, googleKey: publicConfig.googleKey ?? null, heights: !!heights, firebase: publicConfig.firebase ?? null, phoneSignIn: !!(publicConfig.phoneSignIn && publicConfig.firebase), dataPrefix: publicConfig.dataPrefix ?? '', oldSite: !!old, demoTraffic,
     sources: { trips: true, reports: true, google: !!google?.status(now()).on, googleRoads: !!roads }, extras: !!extras?.on, streetView: !!extras?.streetViewOn }));
   /** Google's answer for a trip plus the main roads it sampled lately (free: already paid for). */
   const recentRoads = (t: number): GoogleStretch[] => { const sn = roads?.snapshot(); return sn && t - sn.at < 8 * 3_600_000 ? sn.stretches : []; };
@@ -335,6 +336,28 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     const what = req.body?.what;
     if (what !== 'signup' && what !== 'message' && what !== 'login') return reply.code(400).send({ error: 'what' });
     community.count(what, now()); return { ok: true };
+  });
+
+  // ───────── The original site's members ─────────
+  /** Everyone with an account on the original project (both apps share it). */
+  app.get('/api/members', async (_req, reply) => {
+    const n = old ? await old.members(now()) : null;
+    return n == null ? reply.code(404).send({ error: 'none' }) : { members: n };
+  });
+  /** What a member had on the old site, and what it is worth here. */
+  app.get('/api/oldsite/account', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    if (!old || c.kind !== 'firebase') return { account: null };
+    const a = await old.account(c.uid.slice(3), now());
+    return { account: a, worth: a ? old.worth(a) : 0, carry: old.rules ? { move: old.rules.move } : null };
+  });
+  app.post('/api/oldsite/carry', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    if (!old || c.kind !== 'firebase') return reply.code(404).send({ error: 'none' });
+    const r = await old.carry(c.uid.slice(3), c.uid, wallet, now());
+    return 'error' in r ? reply.code(r.error === 'off' ? 403 : 409).send(r) : r;
   });
 
   // ───────── Token wallet ─────────

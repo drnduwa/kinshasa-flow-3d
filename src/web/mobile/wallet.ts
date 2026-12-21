@@ -7,6 +7,7 @@ import type { Lang } from './i18n.ts';
 interface Pack { id: string; name: string; tokens: number; price: number; currency: string; best?: boolean }
 interface Wallet { balance: number; history: Array<{ at: number; delta: number; reason: string }>; packs: Pack[]; operators: string[];
   tokens: { welcome: number; cost: { assistant: number; route: number }; earn: { report: number } }; provider: string; live: boolean; store: string }
+interface OldInfo { account: { fc: number; stars: number; pass: { type: string; until: number } | null; carried: { at: number; tokens: number } | null } | null; worth: number; carry: { move: boolean } | null }
 export interface WalletDeps { lang(): Lang; auth(): Promise<Record<string, string>>; onBalance(n: number): void; toast(m: string): void; signedIn(): boolean; needSignin(): void }
 
 const OPS: Record<string, [string, string]> = { mpesa: ['M-Pesa', '#e11d48'], orange: ['Orange Money', '#f97316'], airtel: ['Airtel Money', '#dc2626'], afrimoney: ['Afrimoney', '#0891b2'] };
@@ -16,13 +17,15 @@ const T: Record<Lang, Record<string, string>> = {
     testT: 'MODE TEST · aucun argent réel', testP: 'Demande de paiement de {p} envoyée au {ph} ({op}). Sur le vrai service, vous confirmez avec votre code PIN sur votre téléphone.',
     ok: 'Approuver (test)', no: 'Refuser', paid: 'Paiement reçu : +{n} jetons 🎉', failed: 'Paiement refusé. Aucun jeton ajouté.', err: 'Le paiement n’a pas pu démarrer.',
     empty: 'Plus de jetons ! Rechargez pour continuer.', store_f: 'Solde gardé sur Firebase', fees: 'Les frais de paiement s’ajoutent et sont affichés sur la page OPTGateway avant que vous validiez.', ptestShort: 'mode test', back: 'Paiement en cours de vérification…', wait: 'Paiement pas encore confirmé. Les jetons arrivent dès qu’OPTGateway le confirme.', store_s: 'Solde gardé sur le serveur de test', provider: 'Paiements : OPTGateway', ptest: 'Paiements : mode test',
-    rs: { welcome: 'Bienvenue', assistant: 'Question K-Flow AI', route: 'Itinéraire', report: 'Signalement', refund: 'Remboursé' } as unknown as string, close: 'Fermer', sign: 'Créez un compte pour avoir vos jetons.' },
+    rs: { welcome: 'Bienvenue', assistant: 'Question K-Flow AI', route: 'Itinéraire', report: 'Signalement', refund: 'Remboursé', carryover: 'Ancien compte' } as unknown as string, close: 'Fermer',
+    oldT: 'Ton compte de l’ancien site', oldPass: 'Pass {t} jusqu’au {d}', oldSoon: 'Le passage de ce solde en jetons arrive bientôt.', oldGo: 'Transférer · +{n} jetons', oldMove: 'Ton solde sur l’ancien site passera à 0.', oldDone: 'Transféré le {d} : +{n} jetons', oldNone: 'Rien à transférer pour l’instant.', oldOk: 'Ancien solde transféré : +{n} jetons 🎉', sign: 'Créez un compte pour avoir vos jetons.' },
   ln: { title: 'Ba jetons na ngai', how: 'Ndenge esalaka', welcome: 'Boyei malamu : jetons {n} ya ofele', a: 'Motuna na K-Flow AI', r: 'Nzela na trafic', rep: 'Elakiseli oyo moto mosusu andimi',
     buy: 'Somba ba jetons', hist: 'Lisolo ya ba jetons', pay: 'Futa {p}', phone: 'Nimero ya mobile money', op: 'Futa na', best: 'Bato baponaka yango mingi',
     testT: 'MODE TEST · mbongo ya solo te', testP: 'Bosengi ya kofuta {p} etindami na {ph} ({op}). Na service ya solo, okondima na code PIN na telefone na yo.',
     ok: 'Ndima (test)', no: 'Boya', paid: 'Mbongo ekoti : +{n} jetons 🎉', failed: 'Kofuta eboyami. Jeton moko te.', err: 'Kofuta ebandi te.',
     empty: 'Ba jetons esili ! Bakisa mpo na kokoba.', store_f: 'Ebombami na Firebase', fees: 'Ba frais ya kofuta ebakisami mpe emonisami na page ya OPTGateway liboso ondima.', ptestShort: 'mode test', back: 'Tozali kotala kofuta…', wait: 'Kofuta endimami naino te. Ba jetons ekoya soki OPTGateway andimi.', store_s: 'Ebombami na serveur ya test', provider: 'Kofuta : OPTGateway', ptest: 'Kofuta : mode test',
-    rs: { welcome: 'Boyei malamu', assistant: 'Motuna K-Flow AI', route: 'Nzela', report: 'Elakiseli', refund: 'Bazongisi' } as unknown as string, close: 'Kanga', sign: 'Fungola compte mpo na kozwa ba jetons.' },
+    rs: { welcome: 'Boyei malamu', assistant: 'Motuna K-Flow AI', route: 'Nzela', report: 'Elakiseli', refund: 'Bazongisi', carryover: 'Compte ya kala' } as unknown as string, close: 'Kanga',
+    oldT: 'Compte na yo ya site ya kala', oldPass: 'Pass {t} kino {d}', oldSoon: 'Kobongola solde oyo na ba jetons ekoya noki.', oldGo: 'Tindá · +{n} jetons', oldMove: 'Solde na site ya kala ekozala 0.', oldDone: 'Etindami le {d} : +{n} jetons', oldNone: 'Eloko te ya kotinda sikoyo.', oldOk: 'Solde ya kala ekoti : +{n} jetons 🎉', sign: 'Fungola compte mpo na kozwa ba jetons.' },
 };
 const fmt = (n: number, cur: string) => `${n.toLocaleString('fr-FR')} ${cur === 'CDF' ? 'FC' : cur}`;
 
@@ -59,12 +62,15 @@ function css() {
 
 export function walletUi(d: WalletDeps) {
   css();
-  let el: HTMLElement | null = null, w: Wallet | null = null, pack = 'monene', op = 'mpesa';
+  let el: HTMLElement | null = null, w: Wallet | null = null, old: OldInfo | null = null, pack = 'monene', op = 'mpesa';
   const t = () => T[d.lang()];
   async function load() {
     const r = await fetch('/api/wallet', { headers: await d.auth() });
     if (!r.ok) return null;
-    w = await r.json(); d.onBalance(w!.balance); return w;
+    w = await r.json(); d.onBalance(w!.balance);
+    // What the member had on the original site, when both apps share accounts.
+    try { const o = await fetch('/api/oldsite/account', { headers: await d.auth() }); old = o.ok ? await o.json() as OldInfo : null; } catch { old = null; }
+    return w;
   }
   function close() { el?.remove(); el = null; }
   async function open(buy = false, msg?: string) {
@@ -84,6 +90,7 @@ export function walletUi(d: WalletDeps) {
       <div style="display:flex;align-items:center;justify-content:space-between"><h2 style="font-size:20px">${x.title}</h2><button class="chip" data-x>${x.close}</button></div>
       ${msg ? `<p class="err" style="margin-top:10px">${msg}</p>` : ''}
       <div class="wbal"><div class="coin">K</div><div><b>${w.balance}</b><span>jetons · ${w.store === 'firestore' ? x.store_f : x.store_s}</span></div></div>
+      ${buy ? '' : oldCard()}
       ${buy ? '' : `<div class="wcost"><span>🎁 ${x.welcome.replace('{n}', String(w.tokens.welcome))}</span><b></b>
         <span>✨ ${x.a}</span><b>−${w.tokens.cost.assistant}</b><span>🧭 ${x.r}</span><b>−${w.tokens.cost.route}</b><span>⚠️ ${x.rep}</span><b style="color:#4ade80">+${w.tokens.earn.report}</b></div>`}
       <h3 style="font-size:16px;margin:4px 0 10px">${x.buy}</h3>
@@ -99,7 +106,24 @@ export function walletUi(d: WalletDeps) {
     s.querySelector<HTMLElement>('[data-x]')!.onclick = close;
     for (const b of s.querySelectorAll<HTMLElement>('[data-p]')) b.onclick = () => { pack = b.dataset.p!; render(buy); };
     for (const b of s.querySelectorAll<HTMLElement>('[data-o]')) b.onclick = () => { op = b.dataset.o!; localStorage.setItem('kf-momo', (s.querySelector('#wPhone') as HTMLInputElement).value); render(buy); };
+    const go = s.querySelector<HTMLElement>('[data-carry]'); if (go) go.onclick = () => void carry();
     s.querySelector<HTMLElement>('[data-pay]')!.onclick = () => void checkout((s.querySelector('#wPhone') as HTMLInputElement).value);
+  }
+  function oldCard() {
+    const a = old?.account; if (!a || (!a.fc && !a.stars && !a.pass && !a.carried)) return '';
+    const x = t(), day = (ms: number) => new Date(ms).toLocaleDateString('fr-FR');
+    const line = [a.fc ? fmt(a.fc, 'CDF') : '', a.stars ? `${a.stars} ⭐` : '', a.pass ? x.oldPass.replace('{t}', a.pass.type === 'monthly' ? 'mensuel' : a.pass.type === 'weekly' ? 'hebdo' : a.pass.type).replace('{d}', day(a.pass.until)) : ''].filter(Boolean).join(' · ');
+    const act = a.carried ? `<p class="small" style="color:#4ade80;margin:6px 0 0">✓ ${x.oldDone.replace('{d}', day(a.carried.at)).replace('{n}', String(a.carried.tokens))}</p>`
+      : !old!.carry ? `<p class="small muted" style="margin:6px 0 0">${x.oldSoon}</p>`
+      : old!.worth > 0 ? `<button class="btn pri block" data-carry style="margin-top:8px">${x.oldGo.replace('{n}', String(old!.worth))}</button>${old!.carry.move ? `<p class="small muted" style="margin:6px 0 0">${x.oldMove}</p>` : ''}`
+      : `<p class="small muted" style="margin:6px 0 0">${x.oldNone}</p>`;
+    return `<div class="wold" style="margin:12px 0;padding:12px 14px;border-radius:14px;background:#13243a;border:1px solid #23405f"><b style="font-size:14px">🔁 ${x.oldT}</b>${line ? `<div class="small" style="margin-top:4px">${line}</div>` : ''}${act}</div>`;
+  }
+  async function carry() {
+    const r = await fetch('/api/oldsite/carry', { method: 'POST', headers: await d.auth() });
+    const j = await r.json().catch(() => ({})) as { tokens?: number };
+    if (r.ok && j.tokens) d.toast(t().oldOk.replace('{n}', String(j.tokens)));
+    await load(); render(false);
   }
   async function checkout(phone: string) {
     const x = t(); localStorage.setItem('kf-momo', phone);

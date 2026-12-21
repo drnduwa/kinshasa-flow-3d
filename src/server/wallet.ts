@@ -96,12 +96,13 @@ export function sqliteWallet(db: DatabaseSync): WalletStore {
 }
 
 // ───────── Firestore (firebase-admin) ─────────
-export async function firestoreWallet(serviceAccountJson: string): Promise<WalletStore> {
+export async function firestoreWallet(serviceAccountJson: string, prefix = ''): Promise<WalletStore> {
   const { initializeApp, cert, getApps } = await import('firebase-admin/app');
   const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
   const app = getApps().find(a => a.name === 'wallet') ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) }, 'wallet');
   const db = getFirestore(app);
-  const wallet = (uid: string) => db.collection('wallets').doc(uid);
+  const coll = (name: string) => db.collection(prefix + name);
+  const wallet = (uid: string) => coll('wallets').doc(uid);
   const s: WalletStore = {
     kind: 'firestore',
     async open(uid, now) {
@@ -129,14 +130,14 @@ export async function firestoreWallet(serviceAccountJson: string): Promise<Walle
       const q = await wallet(uid).collection('ledger').orderBy('at', 'desc').limit(limit).get();
       return q.docs.map(d => d.data() as LedgerLine);
     },
-    async savePayment(p) { await db.collection('payments').doc(p.id).set(p); },
-    async payment(id) { const d = await db.collection('payments').doc(id).get(); return d.exists ? d.data() as Payment : null; },
+    async savePayment(p) { await coll('payments').doc(p.id).set(p); },
+    async payment(id) { const d = await coll('payments').doc(id).get(); return d.exists ? d.data() as Payment : null; },
     async paidPayments(limit = 2000) {
-      const q = await db.collection('payments').where('status', '==', 'paid').limit(limit).get();
+      const q = await coll('payments').where('status', '==', 'paid').limit(limit).get();
       return q.docs.map(d => d.data() as Payment).sort((a, b) => b.createdAt - a.createdAt);
     },
-    async photo(uid) { const d = await db.collection('photos').doc(uid).get(); return d.exists ? String(d.data()?.data ?? '') || null : null; },
-    async setPhoto(uid, data) { const ref = db.collection('photos').doc(uid); if (data) await ref.set({ data, at: Date.now() }); else await ref.delete(); },
+    async photo(uid) { const d = await coll('photos').doc(uid).get(); return d.exists ? String(d.data()?.data ?? '') || null : null; },
+    async setPhoto(uid, data) { const ref = coll('photos').doc(uid); if (data) await ref.set({ data, at: Date.now() }); else await ref.delete(); },
   };
   return s;
 }

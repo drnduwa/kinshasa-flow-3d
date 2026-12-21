@@ -3,6 +3,7 @@ import { googleTraffic } from './google-traffic.ts';
 import { googleRoads } from './google-roads.ts';
 import { googleExtras } from './google-extras.ts';
 import { docCache, firestoreDocs, type DocStore } from './persist.ts';
+import { carryRules, oldSite, originalSettings, type OldSite } from './original.ts';
 import { buildApp } from './app.ts';
 import { httpOsrm } from './osrm.ts';
 import { existsSync } from 'node:fs';
@@ -32,20 +33,27 @@ const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const heights = loadHeights(fileURLToPath(new URL('../../data/kinshasa-heights', import.meta.url)));
 if (!heights) console.warn('No building-height grid in data/: buildings use map heights.');
 // Firebase web app settings (public by design; protect data with Firestore rules and authorised domains).
-const fb = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
+// With the original site's keys (FIREBASE_ORIGINAL_API_KEY and FIREBASE_ORIGINAL_SERVICE_ACCOUNT), members sign in on the
+// old site's Firebase project with the accounts they already have, and this app's data goes in its own "kf_" collections there.
+const original = originalSettings(process.env, m => console.error(m));
+const own = process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID ? {
   apiKey: process.env.FIREBASE_API_KEY, projectId: process.env.FIREBASE_PROJECT_ID,
   authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`,
   appId: process.env.FIREBASE_APP_ID || '', messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '',
   storageBucket: process.env.FIREBASE_STORAGE_BUCKET || '',
 } : null;
+const fb = original?.firebase ?? own;
+const serviceAccount = original?.serviceAccount ?? process.env.FIREBASE_SERVICE_ACCOUNT;
+const dataPrefix = original?.prefix ?? '';
+if (original) console.warn(`Sign-in: the original site's accounts (${original.firebase.projectId}); this app's data in "${dataPrefix}" collections`);
 // Phone-number sign-in: Firebase sends codes by SMS, billed per SMS beyond 10 a day, so it is on only with PHONE_SIGNIN=1.
-const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb, phoneSignIn: process.env.PHONE_SIGNIN === '1' };
+const publicConfig = { maptilerKey: process.env.MAPTILER_KEY || undefined, googleKey: process.env.GOOGLE_MAPS_KEY || undefined, firebase: fb, phoneSignIn: process.env.PHONE_SIGNIN === '1', dataPrefix };
 // Street search: an OpenStreetMap geocoder. Nominatim's public server allows light use only.
 const geocoder = process.env.GEOCODER_URL ? nominatim(process.env.GEOCODER_URL) : null;
 // Token balances in Firestore when a Firebase service account is given (JSON in FIREBASE_SERVICE_ACCOUNT), else in the SQLite file.
 let wallet: WalletStore | undefined;
-if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-  try { wallet = await firestoreWallet(process.env.FIREBASE_SERVICE_ACCOUNT); console.warn('Token wallets: Firestore'); }
+if (serviceAccount) {
+  try { wallet = await firestoreWallet(serviceAccount, dataPrefix); console.warn('Token wallets: Firestore'); }
   catch (e) { console.error('FIREBASE_SERVICE_ACCOUNT unusable, token wallets stay in SQLite:', (e as Error).message); }
 }
 // Payments: OPTGateway when its settings are present, otherwise the in-app test checkout (no money moves).
@@ -61,8 +69,8 @@ console.warn(`Payments: ${payments.id}${payments.live ? ' (LIVE)' : ' (test)'}`)
 // limited to the Routes API). GOOGLE_TRAFFIC_DAILY_MAX caps Google calls a day; 30 keeps a month under Google's 1,000 free calls.
 // Traffic data kept for good in Firestore (same service account as the wallet), so restarts lose nothing.
 let docs: DocStore | null = null;
-if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-  try { docs = await firestoreDocs(process.env.FIREBASE_SERVICE_ACCOUNT); }
+if (serviceAccount) {
+  try { docs = await firestoreDocs(serviceAccount, dataPrefix); }
   catch (e) { console.error('Traffic data stays on this server only:', (e as Error).message); }
 }
 // Of those calls, GOOGLE_TRAFFIC_ROADS_DAILY (default 18: 6 main roads, 3 times a day) colour the main roads on the map;
@@ -78,8 +86,14 @@ const extras = extrasKey && process.env.GOOGLE_EXTRAS !== '0' ? googleExtras({ k
 const roads = google && roadsDaily > 0 ? googleRoads({ google, docs, log: m => console.warn(m) }) : null;
 if (extras) console.warn(`Google extras on: places nearby, address search, weather${extras.streetViewOn ? ', Street View' : ''}${extras.airOn ? ', air quality' : ''} (capped daily)`);
 console.warn(`Traffic sources: members' trips, street reports${google ? ', Google (extra)' : ''}${roads ? `, Google main roads (${roadsDaily} calls a day)` : ''}`);
+// The old site's member profiles: their FC, stars and pass, carried into tokens once a rate is set (CARRYOVER_*).
+let old: OldSite | null = null;
+if (original) {
+  try { old = await oldSite(original.serviceAccount, carryRules(process.env)); console.warn(`Old site balances: ${old.rules ? `carried over (${old.rules.move ? 'moved' : 'copied'})` : 'shown, not carried over yet'}`); }
+  catch (e) { console.error('Old site profiles unreadable:', (e as Error).message); }
+}
 const app = buildApp({ store, osrm, osrmFoot, geocoder, salt, logger: true, demoTraffic, webRoot: existsSync(dist) ? dist : undefined, heights, publicConfig,
-  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs });
+  wallet, payments, geminiKey: process.env.GEMINI_API_KEY || undefined, publicBaseUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '', google, roads, extras, docs, old });
 setInterval(() => store.prune(Date.now()), 6 * 3_600_000).unref();
 if (roads) {
   // First look 20 s after start (after Firestore has loaded), then every 15 minutes; a round runs once per window.

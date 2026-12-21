@@ -19,7 +19,7 @@ test('/api/heights answers per point, /api/config gives only the keys set', asyn
   const res = await app.inject({ method: 'POST', url: '/api/heights', payload: { pts: [[15.0055, -4.0055], [15.0015, -4.0015], 'bad'] } });
   assert.deepEqual(res.json(), { h: [20, 0, 0] });
   assert.equal((await app.inject({ method: 'POST', url: '/api/heights', payload: { pts: 'no' } })).statusCode, 400);
-  assert.deepEqual((await app.inject('/api/config')).json(), { maptilerKey: 'mt', googleKey: null, heights: true, firebase: null, phoneSignIn: false, demoTraffic: false, sources: { trips: true, reports: true, google: false, googleRoads: false }, extras: false, streetView: false });
+  assert.deepEqual((await app.inject('/api/config')).json(), { maptilerKey: 'mt', googleKey: null, heights: true, firebase: null, phoneSignIn: false, dataPrefix: '', oldSite: false, demoTraffic: false, sources: { trips: true, reports: true, google: false, googleRoads: false }, extras: false, streetView: false });
 });
 
 test('/api/config: phone sign-in only when switched on and Firebase is set up', async () => {

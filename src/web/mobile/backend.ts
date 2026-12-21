@@ -69,7 +69,9 @@ export function localBackend(): Backend {
 }
 
 // ───────── Firebase: Authentication + Firestore ─────────
-export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?: boolean } = {}): Promise<Backend> {
+/** opts.prefix: on the original site's Firebase project, this app's profiles and chat live in their own "kf_" collections. */
+export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?: boolean; prefix?: string; oldSite?: boolean } = {}): Promise<Backend> {
+  const P = opts.prefix ?? '';
   const [{ initializeApp }, A, F] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
   const app = initializeApp(settings);
   const auth = A.getAuth(app);
@@ -87,7 +89,7 @@ export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?
   /** A name for a member who gave none: the start of the e-mail, or "Membre" and the last digits of the phone. */
   const defaultName = (u: import('firebase/auth').User) => u.email ? u.email.split('@')[0] : u.phoneNumber ? `Membre ${u.phoneNumber.slice(-3)}` : 'Membre';
   const storedProfile = async (u: import('firebase/auth').User, extra?: Partial<User>): Promise<User> => {
-    const ref = F.doc(db, 'users', u.uid);
+    const ref = F.doc(db, `${P}users`, u.uid);
     const snap = await F.getDoc(ref);
     if (!snap.exists() || extra) {
       const p = { name: extra?.name ?? u.displayName ?? defaultName(u), email: u.email ?? '', phone: u.phoneNumber ?? '', commune: extra?.commune ?? '', vehicle: extra?.vehicle ?? 'car', createdAt: Date.now() };
@@ -156,22 +158,26 @@ export async function firebaseBackend(settings: FirebaseSettings, opts: { phone?
       const emit = () => cb([...samples, ...live].sort((a, b) => a.createdAt - b.createdAt));
       fetch(`/api/chat?room=${encodeURIComponent(room)}`).then(r => r.json())
         .then((r: { messages: ChatMessage[] }) => { samples = r.messages.filter(m => m.sample); emit(); }).catch(() => {});
-      const q = F.query(F.collection(db, 'rooms', room, 'messages'), F.orderBy('createdAt', 'desc'), F.limit(80));
+      const q = F.query(F.collection(db, `${P}rooms`, room, 'messages'), F.orderBy('createdAt', 'desc'), F.limit(80));
       return F.onSnapshot(q, snap => { live = snap.docs.map(d => ({ id: d.id, room, ...(d.data() as Omit<ChatMessage, 'id' | 'room'>) })).reverse(); emit(); }, () => emit());
     },
     async send(room, user, text, media) {
-      await F.addDoc(F.collection(db, 'rooms', room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now(), ...(media ? { media } : {}) });
+      await F.addDoc(F.collection(db, `${P}rooms`, room, 'messages'), { userId: user.id, name: user.name, text: text.slice(0, 500), createdAt: Date.now(), ...(media ? { media } : {}) });
       void count('message');
     },
-    async memberCount() { const s = await F.getCountFromServer(F.collection(db, 'users')); return s.data().count; },
+    async memberCount() {
+      // On the original project everyone with an account counts, old site and new app alike (the server reads it).
+      if (opts.oldSite) { const r = await fetch('/api/members'); if (!r.ok) throw new Error('members'); return (await r.json()).members as number; }
+      const s = await F.getCountFromServer(F.collection(db, `${P}users`)); return s.data().count;
+    },
     async auth(): Promise<Record<string, string>> { const u = auth.currentUser; return u ? { authorization: `Bearer ${await u.getIdToken()}` } : {}; },
   };
 }
 
 export async function pickBackend(): Promise<Backend> {
   try {
-    const cfg = await fetch('/api/config').then(r => r.json()) as { firebase?: FirebaseSettings | null; phoneSignIn?: boolean };
-    if (cfg.firebase?.apiKey) return await firebaseBackend(cfg.firebase, { phone: !!cfg.phoneSignIn });
+    const cfg = await fetch('/api/config').then(r => r.json()) as { firebase?: FirebaseSettings | null; phoneSignIn?: boolean; dataPrefix?: string; oldSite?: boolean };
+    if (cfg.firebase?.apiKey) return await firebaseBackend(cfg.firebase, { phone: !!cfg.phoneSignIn, prefix: cfg.dataPrefix ?? '', oldSite: !!cfg.oldSite });
   } catch (e) { console.warn('Firebase unavailable, using the local server', e); }
   return localBackend();
 }

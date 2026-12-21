@@ -42,17 +42,19 @@ export function memoryDocs(): DocStore & { data: Map<string, Map<string, Record<
   };
 }
 
-export async function firestoreDocs(serviceAccountJson: string): Promise<DocStore> {
+export async function firestoreDocs(serviceAccountJson: string, prefix = ''): Promise<DocStore> {
   const { initializeApp, cert, getApps } = await import('firebase-admin/app');
   const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
   const app = getApps()[0] ?? initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
   const db = getFirestore(app);
+  /** On a shared Firebase project (the original Kinshasa Flow site), this app's data sits in its own prefixed collections. */
+  const coll = (name: string) => db.collection(prefix + name);
   return {
     async write(ops) {
       for (let i = 0; i < ops.length; i += 400) {
         const b = db.batch();
         for (const o of ops.slice(i, i + 400)) {
-          const ref = db.collection(o.col).doc(o.id);
+          const ref = coll(o.col).doc(o.id);
           if (!o.data) b.delete(ref);
           else if (o.add) b.set(ref, { ...o.data, counts: Object.fromEntries(Object.entries(o.data.counts as Record<string, number>).map(([k, n]) => [k, FieldValue.increment(n)])) }, { merge: true });
           else b.set(ref, o.data);
@@ -60,10 +62,10 @@ export async function firestoreDocs(serviceAccountJson: string): Promise<DocStor
         await b.commit();
       }
     },
-    async since(col, f, from, limit) { return (await db.collection(col).where(f, '>=', from).limit(limit).get()).docs.map(d => d.data()); },
-    async before(col, f, until, limit) { return (await db.collection(col).where(f, '<', until).limit(limit).get()).docs.map(d => d.id); },
-    async all(col, limit) { return (await db.collection(col).limit(limit).get()).docs.map(d => d.data()); },
-    async get(col, id) { const d = await db.collection(col).doc(id).get(); return d.exists ? d.data()! : null; },
+    async since(col, f, from, limit) { return (await coll(col).where(f, '>=', from).limit(limit).get()).docs.map(d => d.data()); },
+    async before(col, f, until, limit) { return (await coll(col).where(f, '<', until).limit(limit).get()).docs.map(d => d.id); },
+    async all(col, limit) { return (await coll(col).limit(limit).get()).docs.map(d => d.data()); },
+    async get(col, id) { const d = await coll(col).doc(id).get(); return d.exists ? d.data()! : null; },
   };
 }
 
