@@ -334,6 +334,25 @@ export function buildApp({ store, osrm, osrmFoot = null, salt, now = Date.now, l
     return reply.header('accept-ranges', 'bytes').send(buf);
   });
 
+  // ───────── Chat reports (App Store guideline 1.2) ─────────
+  // A member reports a message; it is kept for Kinshasa Flow to review (Firestore "chat_reports" with Firebase, else SQLite).
+  store.db.exec('CREATE TABLE IF NOT EXISTS chat_reports (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
+  const chatReportsBy = new Map<string, number[]>();
+  app.post<{ Body: { room?: string; messageId?: string; userId?: string; name?: string; text?: string; reason?: string } }>('/api/chat/report', async (req, reply) => {
+    const c = await who(req.headers.authorization);
+    if (!c) return reply.code(401).send({ error: 'signin' });
+    const b = req.body ?? {}, t = now(), recent = (chatReportsBy.get(c.uid) ?? []).filter(x => t - x < 3_600_000);
+    if (recent.length >= 30) return reply.code(429).send({ error: 'too_many' });
+    chatReportsBy.set(c.uid, [...recent, t]);
+    const s = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+    const r = { at: t, by: c.uid, room: s(b.room, 30), messageId: s(b.messageId, 80), userId: s(b.userId, 128), name: s(b.name, 60), text: s(b.text, 500), reason: s(b.reason, 40), status: 'open' };
+    const id = `${t.toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    if (docs) await docs.write([{ col: 'chat_reports', id, data: r }]);
+    else store.db.prepare('INSERT INTO chat_reports (id, data) VALUES (?, ?)').run(id, JSON.stringify(r));
+    req.log.warn(`Chat report ${id}: message ${r.messageId} in ${r.room}`);
+    return { ok: true };
+  });
+
   /** Counts done by apps that sign in with Firebase, so the dashboard still sees their activity. */
   app.post<{ Body: { what?: string } }>('/api/count', async (req, reply) => {
     const what = req.body?.what;

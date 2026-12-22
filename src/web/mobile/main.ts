@@ -620,12 +620,41 @@ $('#msgs').addEventListener('click', e => {
   const img = (e.target as HTMLElement).closest<HTMLImageElement>('img.pic'); if (!img) return;
   const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${img.src}" alt="">`; z.onclick = () => z.remove(); document.body.append(z);
 });
-function renderMsgs(msgs: ChatMessage[]) {
+/** Members a person has blocked and messages they reported: hidden on this phone (App Store guideline 1.2). */
+const hidden = { get users(): string[] { try { return JSON.parse(localStorage.getItem('kf-blocked') ?? '[]'); } catch { return []; } },
+  get msgs(): string[] { try { return JSON.parse(localStorage.getItem('kf-reported') ?? '[]'); } catch { return []; } },
+  add(key: 'kf-blocked' | 'kf-reported', v: string) { const l = key === 'kf-blocked' ? this.users : this.msgs; if (!l.includes(v)) localStorage.setItem(key, JSON.stringify([...l, v].slice(-500))); } };
+let lastMsgs: ChatMessage[] = [];
+function msgMenu(m: ChatMessage, at: HTMLElement) {
+  document.getElementById('msgMenu')?.remove();
+  const el = document.createElement('div'); el.id = 'msgMenu'; el.className = 'msgmenu';
+  el.innerHTML = `<button data-a="report">🚩 ${esc(t('chat.report'))}</button><button data-a="block">🚫 ${esc(t('chat.block', { n: m.name }))}</button><button data-a="x">${esc(t('chat.cancel'))}</button>`;
+  at.after(el);
+  el.onclick = async e => {
+    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a; if (!a) return;
+    el.remove(); if (a === 'x') return;
+    if (!user) { toast(t('chat.signin')); return; }
+    if (a === 'block') { hidden.add('kf-blocked', m.userId); toast(t('chat.blocked')); renderMsgs(lastMsgs); return; }
+    hidden.add('kf-reported', m.id); renderMsgs(lastMsgs);
+    try {
+      const r = await fetch('/api/chat/report', { method: 'POST', headers: { 'content-type': 'application/json', ...(await backend.auth()) }, body: JSON.stringify({ room, messageId: m.id, userId: m.userId, name: m.name, text: m.text, reason: 'member' }) });
+      toast(t(r.ok ? 'chat.reported' : 'auth.err.other'));
+    } catch { toast(t('auth.err.other')); }
+  };
+}
+$('#msgs').addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-more]'); if (!b) return;
+  const m = lastMsgs.find(x => x.id === b.dataset.more); if (m) msgMenu(m, b.closest('.msgrow') as HTMLElement);
+});
+function renderMsgs(all: ChatMessage[]) {
+  lastMsgs = all;
+  const bu = hidden.users, bm = hidden.msgs;
+  const msgs = all.filter(m => !bu.includes(m.userId) && !bm.includes(m.id));
   const box = $('#msgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = msgs.map(m => {
     const mine = user && m.userId === user.id;
     const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' }).format(new Date(m.createdAt));
-    return `<div class="msgrow${mine ? ' mine' : ''}">${soc.avatar(m.sample ? null : uidOf(m.userId), initials(m.name))}<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}</div>${mediaHtml(m)}</div></div>`;
+    return `<div class="msgrow${mine ? ' mine' : ''}">${soc.avatar(m.sample ? null : uidOf(m.userId), initials(m.name))}<div class="msg${mine ? ' mine' : ''}"><div class="n">${esc(m.name)}<em>${time}</em>${m.sample ? `<span class="tag">${t('chat.sample')}</span>` : ''}${!mine && !m.sample ? `<button class="more" data-more="${esc(m.id)}" aria-label="${esc(t('chat.more'))}">⋯</button>` : ''}</div>${mediaHtml(m)}</div></div>`;
   }).join('') || `<p class="muted small" style="text-align:center">💬</p>`;
   if (atEnd || msgs.at(-1)?.userId === user?.id) box.scrollTop = box.scrollHeight;
 }

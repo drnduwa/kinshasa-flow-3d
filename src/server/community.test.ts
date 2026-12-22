@@ -51,3 +51,14 @@ test('a member deletes their account: sign-in, tokens and photo are gone', async
   // The same e-mail can open a new account, which starts again with the welcome tokens.
   assert.equal((await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { name: 'Jean K.', email: 'j@kin.cd', password: 'secret1' } })).statusCode, 200);
 });
+
+test('a member reports a chat message; visitors cannot', async () => {
+  const store = new Store(':memory:');
+  const app = buildApp({ store, osrm: null, salt: 'x'.repeat(20) });
+  const up = (await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { name: 'Ana', email: 'a@kin.cd', password: 'secret1' } })).json();
+  const body = { room: 'kinshasa', messageId: 'm1', userId: 'u2', name: 'X', text: 'insulte' };
+  assert.equal((await app.inject({ method: 'POST', url: '/api/chat/report', payload: body })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/chat/report', payload: body, headers: { authorization: `Bearer ${up.token}` } })).statusCode, 200);
+  const rows = store.db.prepare('SELECT data FROM chat_reports').all() as Array<{ data: string }>;
+  assert.equal(rows.length, 1); assert.equal(JSON.parse(rows[0].data).messageId, 'm1');
+});
